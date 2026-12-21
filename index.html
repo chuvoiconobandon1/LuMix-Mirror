@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LuMix Mirror — Gương phản chiếu hiểu bài & AI hỏi ngược</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <rect x="4" y="3" width="16" height="18" rx="8" stroke="currentColor" stroke-width="2" />
+            <path d="M9 10.5C9.7 9.5 10.8 9 12 9C13.2 9 14.3 9.5 15 10.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            <circle cx="9.5" cy="14" r="1" fill="currentColor" />
+            <circle cx="14.5" cy="14" r="1" fill="currentColor" />
+            <path d="M8 7L10 5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.65" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">LuMix Mirror</span>
+          <span class="brand-tagline">Speak · Reflect · Learn</span>
+        </div>
+      </div>
+
+      <nav class="primary-tabs" role="tablist" aria-label="Chức năng chính">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="socratic" id="tab-socratic">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span>AI Hỏi ngược</span>
+          <span class="tab-badge" id="gap-count-badge" hidden>0</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="mirror" id="tab-mirror">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="15" height="14" rx="3" />
+            <path d="m17 9 5-3v12l-5-3" />
+          </svg>
+          <span>Gương phản chiếu</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="baseline-pill" id="open-baseline-btn" title="Thiết lập bài nói đầu vào (mốc cá nhân)">
+          <span class="dot"></span>
+          <span id="baseline-pill-label">Mốc đầu vào: Chưa đo</span>
+        </button>
+        <button class="icon-btn" id="open-settings-btn" title="Cài đặt AI & Quyền riêng tư" aria-label="Cài đặt">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Subtle 4-step journey strip -->
+    <div class="journey-strip">
+      <div class="journey-inner">
+        <div class="step-chip" id="step-1" data-action="baseline">
+          <span class="step-num">1</span>
+          <span class="step-label">Mốc đầu vào</span>
+        </div>
+        <span class="step-arrow">›</span>
+        <div class="step-chip active" id="step-2" data-action="socratic">
+          <span class="step-num">2</span>
+          <span class="step-label">AI hỏi ngược (Socratic)</span>
+        </div>
+        <span class="step-arrow">›</span>
+        <div class="step-chip" id="step-3" data-action="mirror">
+          <span class="step-num">3</span>
+          <span class="step-label">Nói lại trước Gương</span>
+        </div>
+        <span class="step-arrow">›</span>
+        <div class="step-chip" id="step-4" data-action="review">
+          <span class="step-num">4</span>
+          <span class="step-label">So sánh &amp; tự sửa</span>
+        </div>
+        <div class="journey-topic">
+          <label for="topic-select">Chủ đề:</label>
+          <select id="topic-select">
+            <option value="hcm">Tư tưởng HCM — Đại đoàn kết toàn dân tộc</option>
+            <option value="supply-demand">Kinh tế vi mô — Cung và Cầu</option>
+            <option value="custom">Tự nhập chủ đề của bạn...</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <!-- ==================== VIEW 1: AI HỎI NGƯỢC (SOCRATIC) ==================== -->
+      <section class="workspace-view active" id="view-socratic" aria-labelledby="tab-socratic">
+        <div class="socratic-layout">
+          <!-- Left: Socratic Chat -->
+          <div class="card chat-card">
+            <div class="card-header">
+              <div>
+                <div class="eyebrow">Chức năng 1 · Phương pháp Socratic</div>
+                <h1 class="card-title">AI Hỏi ngược — Phát hiện lỗ hổng kiến thức</h1>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="reset-chat-btn" title="Bắt đầu lại phiên hỏi đáp">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+                Làm mới
+              </button>
+            </div>
+
+            <div class="socratic-banner">
+              <span class="banner-icon">💡</span>
+              <p>AI <strong>không đưa đáp án vội</strong> mà sẽ hỏi ngược, đổi giả thiết để bạn tự diễn đạt bằng lời của mình và nhận ra chỗ mình còn mơ hồ.</p>
+            </div>
+
+            <div class="chat-messages" id="chat-messages" role="log" aria-live="polite">
+              <!-- Populated by JS -->
+            </div>
+
+            <div class="quick-replies" id="quick-replies">
+              <!-- Suggested starter answers for fast demo -->
+            </div>
+
+            <form class="chat-composer" id="chat-form">
+              <textarea
+                id="chat-input"
+                rows="2"
+                placeholder="Trả lời theo cách hiểu của bạn... (Nhấn Enter để gửi, Shift+Enter xuống dòng)"
+              ></textarea>
+              <div class="composer-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="voice-to-chat-btn" title="Trả lời bằng giọng nói">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="23" />
+                    <line x1="8" y1="23" x2="16" y2="23" />
+                  </svg>
+                  <span id="voice-chat-label">Nói</span>
+                </button>
+                <button type="submit" class="btn btn-primary" id="send-chat-btn">
+                  Gửi câu trả lời
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="22" y1="2" x2="11" y2="13" />
+                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                  </svg>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Right: Live Knowledge Map & CTA to Mirror -->
+          <aside class="side-panel">
+            <div class="card">
+              <div class="panel-header">
+                <h3>Bản đồ hiểu bài</h3>
+                <span class="pill-subtle" id="mastery-summary">0 / 4 ý lõi</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="mastery-progress" style="width: 0%"></div>
+              </div>
+              <ul class="concept-list" id="concept-list">
+                <!-- Populated by JS -->
+              </ul>
+            </div>
+
+            <div class="card gap-card" id="detected-gaps-card">
+              <div class="panel-header">
+                <h3>Lỗ hổng đang phát hiện</h3>
+                <span class="pill-amber" id="gap-status-pill">Đang dò</span>
+              </div>
+              <div id="gaps-container" class="gaps-list">
+                <p class="muted-text">Hãy trả lời câu hỏi Socratic ở bên trái. Khi phát hiện ý còn mơ hồ, hệ thống sẽ đánh dấu tại đây để bạn tập nói lại trước Gương.</p>
+              </div>
+            </div>
+
+            <div class="card cta-card">
+              <div class="cta-content">
+                <h4>Sẵn sàng nói lại bằng lời của mình?</h4>
+                <p>Chuyển sang giao diện <strong>Gương</strong> để ghi lại phần trình bày, xem lại chính mình và so sánh chỉ số ngắt nghỉ với mốc đầu vào.</p>
+                <button class="btn btn-teal btn-full" id="go-to-mirror-btn">
+                  Mở Gương phản chiếu →
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: GƯƠNG PHẢN CHIẾU (MIRROR) ==================== -->
+      <section class="workspace-view" id="view-mirror" aria-labelledby="tab-mirror">
+        <div class="mirror-layout">
+          <!-- Left: Mirror Stage / Playback -->
+          <div class="card mirror-card">
+            <div class="card-header">
+              <div>
+                <div class="eyebrow">Chức năng 2 · Phản chiếu &amp; Tự sửa</div>
+                <h2 class="card-title">Gương phản chiếu hiểu bài</h2>
+              </div>
+              <div class="mode-toggle" role="group" aria-label="Chế độ ghi">
+                <button class="mode-btn active" id="mode-camera-btn" data-mode="camera">Camera gương</button>
+                <button class="mode-btn" id="mode-audio-btn" data-mode="audio">Chỉ ghi âm</button>
+              </div>
+            </div>
+
+            <!-- Focus prompt carried over from Socratic AI -->
+            <div class="focus-prompt" id="mirror-focus-prompt">
+              <div class="focus-badge">Đề bài nói lại</div>
+              <p id="mirror-prompt-text">Hãy tự giải thích bằng lời của bạn: <strong>“Đại đoàn kết toàn dân tộc” khác gì với “thỏa hiệp một chiều”, và ai giữ vai trò nòng cốt?</strong></p>
+            </div>
+
+            <!-- Mirror Stage -->
+            <div class="mirror-stage" id="mirror-stage">
+              <!-- Live mirrored video -->
+              <video id="mirror-video" autoplay muted playsinline></video>
+              <!-- Playback video (shown after recording) -->
+              <video id="playback-video" controls playsinline hidden></video>
+
+              <!-- Audio-only visualizer overlay -->
+              <div class="audio-stage" id="audio-stage" hidden>
+                <div class="audio-avatar">
+                  <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="23" />
+                    <line x1="8" y1="23" x2="16" y2="23" />
+                  </svg>
+                </div>
+                <p class="audio-stage-title">Chế độ chỉ ghi âm (Riêng tư)</p>
+                <p class="audio-stage-sub">Dành cho bạn chưa muốn bật camera. Bạn vẫn nhận đủ phân tích ngắt nghỉ, ậm ừ và đối chiếu mốc đầu vào.</p>
+                <canvas id="audio-waveform" width="460" height="72"></canvas>
+              </div>
+
+              <!-- Placeholder before enabling camera/mic -->
+              <div class="mirror-placeholder" id="mirror-placeholder">
+                <div class="mirror-icon-ring">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="4" y="3" width="16" height="18" rx="8" />
+                    <path d="M9 10c1-1 2.2-1.3 3-1.3s2 .3 3 1.3" />
+                    <circle cx="9.5" cy="13.5" r="0.9" fill="currentColor" />
+                    <circle cx="14.5" cy="13.5" r="0.9" fill="currentColor" />
+                  </svg>
+                </div>
+                <h3>Sẵn sàng bật Gương camera?</h3>
+                <p>Camera và micro chỉ bật khi bạn đồng ý. Bản ghi mặc định chỉ lưu cục bộ trên trình duyệt của bạn và có thể xóa bất cứ lúc nào.</p>
+                <div class="placeholder-actions">
+                  <button class="btn btn-primary" id="enable-camera-btn">Bật Gương &amp; Micro</button>
+                  <button class="btn btn-secondary" id="run-demo-simulation-btn">Chạy mô phỏng mẫu (Không cần cam)</button>
+                </div>
+              </div>
+
+              <!-- Live HUD overlay while recording -->
+              <div class="recording-hud" id="recording-hud" hidden>
+                <span class="rec-indicator"><span class="rec-dot"></span> Đang ghi</span>
+                <span class="rec-timer" id="rec-timer">00:00</span>
+                <span class="hud-chip" id="live-pause-chip">Im lặng: 0.0s</span>
+                <span class="hud-chip" id="live-filler-chip">Ậm ừ: 0</span>
+              </div>
+
+              <!-- Reflection badge when viewing playback -->
+              <div class="playback-badge" id="playback-badge" hidden>
+                Xem lại bản ghi · Lần <span id="attempt-number-label">1</span>
+              </div>
+            </div>
+
+            <!-- Controls bar under mirror -->
+            <div class="mirror-controls">
+              <div class="control-group-left">
+                <button class="btn btn-danger" id="record-toggle-btn" disabled>
+                  <span class="btn-dot"></span>
+                  <span id="record-btn-label">Bắt đầu nói lại</span>
+                </button>
+                <button class="btn btn-secondary btn-sm" id="simulate-attempt2-btn" hidden>
+                  Mô phỏng lần nói 2 (Đã cải thiện)
+                </button>
+              </div>
+              <div class="control-group-right">
+                <span class="privacy-note">🔒 Chỉ bạn xem được</span>
+                <button class="btn btn-ghost btn-sm" id="delete-recording-btn" hidden>Xóa bản ghi</button>
+              </div>
+            </div>
+
+            <!-- Live / Reviewed Transcript -->
+            <div class="transcript-box">
+              <div class="transcript-header">
+                <h4>Bản ghi lời nói (đánh dấu chỗ ậm ừ &amp; ngắt nghỉ)</h4>
+                <div class="legend">
+                  <span class="legend-item"><mark class="filler-mark">ừm/à</mark> ậm ừ</span>
+                  <span class="legend-item"><span class="pause-mark">[2.4s]</span> ngắt nghỉ</span>
+                </div>
+              </div>
+              <div class="transcript-body" id="transcript-body">
+                <p class="muted-text">Lời nói của bạn sẽ hiện ở đây khi bạn ghi âm hoặc chạy bản mô phỏng mẫu.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Analysis & Baseline Comparison -->
+          <aside class="side-panel">
+            <!-- Core LuMix Diagnosis -->
+            <div class="card diagnosis-card" id="diagnosis-card">
+              <div class="panel-header">
+                <h3>Nhận diện nguyên nhân ấp úng</h3>
+                <span class="pill-subtle" id="diagnosis-tag">Chờ dữ liệu</span>
+              </div>
+              <div id="diagnosis-body">
+                <p class="muted-text">Sau khi nói lại trước Gương, LuMix Mirror sẽ so sánh chỉ số của bạn với <strong>bài đầu vào cá nhân</strong> để phân biệt ấp úng do <em>chưa hiểu bài</em> hay do <em>thói quen truyền đạt</em>.</p>
+              </div>
+            </div>
+
+            <!-- Metrics Comparison vs Personal Baseline -->
+            <div class="card">
+              <div class="panel-header">
+                <h3>So với mốc đầu vào của bạn</h3>
+                <button class="text-link" id="edit-baseline-inline">Đổi mốc</button>
+              </div>
+
+              <div class="metric-list">
+                <div class="metric-item">
+                  <div class="metric-top">
+                    <span class="metric-name">Số lần ậm ừ</span>
+                    <span class="metric-value"><strong id="m-filler-cur">—</strong> <span class="metric-unit">/ phút</span></span>
+                  </div>
+                  <div class="compare-bars">
+                    <div class="bar-row">
+                      <span class="bar-label">Đầu vào</span>
+                      <div class="bar-track"><div class="bar-fill bar-base" id="bar-filler-base" style="width:0%"></div></div>
+                      <span class="bar-num" id="m-filler-base">—</span>
+                    </div>
+                    <div class="bar-row">
+                      <span class="bar-label">Lần này</span>
+                      <div class="bar-track"><div class="bar-fill bar-cur" id="bar-filler-cur" style="width:0%"></div></div>
+                      <span class="bar-num" id="m-filler-delta">—</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="metric-item">
+                  <div class="metric-top">
+                    <span class="metric-name">Độ dài ngắt nghỉ TB</span>
+                    <span class="metric-value"><strong id="m-pause-cur">—</strong> <span class="metric-unit">giây</span></span>
+                  </div>
+                  <div class="compare-bars">
+                    <div class="bar-row">
+                      <span class="bar-label">Đầu vào</span>
+                      <div class="bar-track"><div class="bar-fill bar-base" id="bar-pause-base" style="width:0%"></div></div>
+                      <span class="bar-num" id="m-pause-base">—</span>
+                    </div>
+                    <div class="bar-row">
+                      <span class="bar-label">Lần này</span>
+                      <div class="bar-track"><div class="bar-fill bar-cur" id="bar-pause-cur" style="width:0%"></div></div>
+                      <span class="bar-num" id="m-pause-delta">—</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="metric-item">
+                  <div class="metric-top">
+                    <span class="metric-name">Tốc độ nói</span>
+                    <span class="metric-value"><strong id="m-wpm-cur">—</strong> <span class="metric-unit">từ / phút</span></span>
+                  </div>
+                  <div class="compare-bars">
+                    <div class="bar-row">
+                      <span class="bar-label">Đầu vào</span>
+                      <div class="bar-track"><div class="bar-fill bar-base" id="bar-wpm-base" style="width:0%"></div></div>
+                      <span class="bar-num" id="m-wpm-base">—</span>
+                    </div>
+                    <div class="bar-row">
+                      <span class="bar-label">Lần này</span>
+                      <div class="bar-track"><div class="bar-fill bar-cur" id="bar-wpm-cur" style="width:0%"></div></div>
+                      <span class="bar-num" id="m-wpm-delta">—</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p class="ethics-footnote">Không chấm điểm giọng nói, vùng miền hay ngoại hình. Chỉ số chỉ hỗ trợ bạn tự sửa.</p>
+            </div>
+
+            <!-- Attempt history -->
+            <div class="card">
+              <div class="panel-header">
+                <h3>Tiến bộ qua các lần nói</h3>
+                <span class="pill-subtle" id="attempt-count-pill">0 lần</span>
+              </div>
+              <div id="history-list" class="history-list">
+                <p class="muted-text">Chưa có lần nói nào được lưu.</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL: PERSONAL BASELINE ==================== -->
+  <div class="modal-backdrop" id="baseline-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="baseline-modal-title">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">Bước 1 · Mốc cá nhân công bằng</div>
+          <h3 id="baseline-modal-title">Bài nói đầu vào (Baseline)</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="baseline-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted-text">Mỗi người có tốc độ nói và thói quen ngắt nghỉ riêng. Chọn một hồ sơ mốc mẫu để thử nhanh hoặc tùy chỉnh chỉ số đầu vào của bạn:</p>
+        <div class="preset-grid">
+          <button class="preset-card" data-preset="fluent">
+            <strong>Người nói trôi chảy</strong>
+            <span>~2.5 lần ậm ừ/phút · Nghỉ 1.1s · 138 từ/phút</span>
+            <small>Hệ thống nhạy hơn khi bạn đột ngột ngập ngừng ở khái niệm khó.</small>
+          </button>
+          <button class="preset-card" data-preset="hesitant">
+            <strong>Người hay ngập ngừng / hướng nội</strong>
+            <span>~7.0 lần ậm ừ/phút · Nghỉ 2.4s · 98 từ/phút</span>
+            <small>Hệ thống KHÔNG coi ngắt nghỉ tự nhiên của bạn là chưa hiểu bài.</small>
+          </button>
+        </div>
+
+        <div class="baseline-sliders">
+          <label class="slider-row">
+            <span>Ậm ừ đầu vào (lần/phút): <strong id="lbl-base-filler">6.0</strong></span>
+            <input type="range" id="input-base-filler" min="0" max="15" step="0.5" value="6" />
+          </label>
+          <label class="slider-row">
+            <span>Ngắt nghỉ TB (giây): <strong id="lbl-base-pause">2.0</strong></span>
+            <input type="range" id="input-base-pause" min="0.5" max="4.5" step="0.1" value="2.0" />
+          </label>
+          <label class="slider-row">
+            <span>Tốc độ nói (từ/phút): <strong id="lbl-base-wpm">112</strong></span>
+            <input type="range" id="input-base-wpm" min="70" max="180" step="2" value="112" />
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="baseline-modal">Hủy</button>
+        <button class="btn btn-primary" id="save-baseline-btn">Lưu mốc cá nhân</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CUSTOM TOPIC ==================== -->
+  <div class="modal-backdrop" id="custom-topic-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="custom-topic-title">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">Tùy chỉnh nội dung học</div>
+          <h3 id="custom-topic-title">Nhập chủ đề bạn muốn luyện</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="custom-topic-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">
+          <span>Tên chủ đề</span>
+          <input type="text" id="custom-topic-name" placeholder="Ví dụ: Nguyên lý nhiệt động lực học thứ nhất" />
+        </label>
+        <label class="field-label">
+          <span>Câu hỏi cốt lõi bạn muốn hiểu sâu</span>
+          <textarea id="custom-topic-question" rows="2" placeholder="Ví dụ: Tại sao năng lượng không tự sinh ra hay mất đi mà chỉ chuyển hóa?"></textarea>
+        </label>
+        <label class="field-label">
+          <span>Các ý lõi cần nhớ (mỗi ý cách nhau bằng dấu phẩy)</span>
+          <input type="text" id="custom-topic-keywords" placeholder="bảo toàn năng lượng, công, nhiệt lượng, nội năng" />
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="custom-topic-modal">Đóng</button>
+        <button class="btn btn-primary" id="apply-custom-topic-btn">Áp dụng chủ đề</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SETTINGS ==================== -->
+  <div class="modal-backdrop" id="settings-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">Cấu hình tùy chọn</div>
+          <h3 id="settings-title">Cài đặt AI &amp; Quyền riêng tư</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="settings-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-box">
+          <strong>Chế độ Socratic nội bộ đang bật</strong>
+          <p>Ứng dụng chạy mượt ngay lập tức mà không cần khóa API. Mọi dữ liệu camera, micro và bản ghi chỉ nằm trên trình duyệt của bạn.</p>
+        </div>
+        <label class="field-label">
+          <span>Khóa API Gemini (tùy chọn, dùng cho chủ đề mở)</span>
+          <input type="password" id="gemini-api-key" placeholder="AIza... (không bắt buộc, lưu tạm trong phiên)" />
+        </label>
+        <div class="privacy-controls">
+          <button class="btn btn-secondary btn-sm" id="clear-all-data-btn">Xóa toàn bộ dữ liệu &amp; lịch sử trên máy</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="save-settings-btn">Hoàn tất</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
