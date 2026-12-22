@@ -12,10 +12,143 @@ const BASELINE_PRESETS = {
   hesitant: { fillerPerMin: 7.0, avgPauseSec: 2.4, wpm: 98, label: 'Hay ngập ngừng' },
 };
 
+const PARENT_ASSIST_GRADES = new Set(['grade-1-5', 'grade-6', 'grade-7']);
+
 const TOPICS = {
+  'nguvan6-demen': {
+    id: 'nguvan6-demen',
+    title: 'Ngữ văn 6 (Tập 1 — KNTT) · Bài học đường đời đầu tiên',
+    modelAnswer:
+      'Trong “Bài học đường đời đầu tiên” (trích Dế Mèn phiêu lưu kí – Tô Hoài), Dế Mèn vốn khỏe mạnh nhưng kiêu căng, hay trêu chọc kẻ yếu. Vì trò đùa dại dột với chị Cốc, Dế Mèn gián tiếp gây ra cái chết thương tâm của Dế Choắt. Từ đó, Dế Mèn ân hận và rút ra bài học: ở đời không nên hung hăng, kiêu ngạo, sống ích kỷ; phải biết tôn trọng, yêu thương và suy nghĩ trước khi hành động.',
+    mirrorPrompt:
+      'Hãy tự kể và giải thích bằng lời của bạn: <strong>Vì sao Dế Mèn phải ân hận sau cái chết của Dế Choắt, và bài học đường đời đầu tiên em rút ra là gì?</strong>',
+    openingQuestion:
+      'Trong truyện “Bài học đường đời đầu tiên” (Ngữ văn 6, tập 1), theo em vì sao Dế Mèn lại gây ra cái chết cho Dế Choắt và em học được bài học gì từ lỗi lầm đó?',
+    openingHint:
+      'Em thử nghĩ về 3 ý: tính cách lúc đầu của Dế Mèn, hành động trêu chị Cốc, và lời khuyên Dế Choắt để lại.',
+    quickReplies: [
+      'Dế Mèn kiêu căng, trêu chị Cốc rồi chạy trốn khiến Dế Choắt bị đánh oan',
+      'Em rút ra bài học không nên hung hăng, phải biết yêu thương người yếu thế',
+      'Em chưa nhớ rõ nguyên nhân vì sao Dế Mèn lại ân hận',
+    ],
+    concepts: [
+      {
+        id: 'trait',
+        label: 'Dế Mèn khỏe mạnh nhưng kiêu căng, xốc nổi',
+        keywords: ['kiêu căng', 'hung hăng', 'xốc nổi', 'tự kiêu', 'ngạo mạn', 'chảnh', 'coi thường', 'khỏe mạnh'],
+        followUp:
+          'Rất đúng! Dế Mèn lúc đầu rất kiêu căng. Vậy em nghĩ tính cách đó đã dẫn Dế Mèn làm hành động dại dột nào với chị Cốc?',
+        hint: 'Nhớ lại trò đùa khi Dế Mèn cất tiếng hát trêu chị Cốc bên bờ đầm.',
+        gapLabel: 'Chưa nêu rõ tính cách kiêu căng, xốc nổi ban đầu của Dế Mèn',
+      },
+      {
+        id: 'action',
+        label: 'Trêu chị Cốc rồi chui vào hang, khiến Dế Choắt chịu vạ lây',
+        keywords: ['chị cốc', 'trêu', 'chui vào hang', 'trốn', 'dế choắt', 'vạ lây', 'oan', 'bị đánh', 'chết'],
+        followUp:
+          'Đúng rồi! Thử hỏi ngược nhé: nếu lúc chị Cốc nổi giận, Dế Mèn dũng cảm bước ra nhận lỗi thay vì trốn trong hang, câu chuyện sẽ khác thế nào?',
+        hint: 'Nghĩ về việc dám chịu trách nhiệm với việc mình làm.',
+        gapLabel: 'Chưa kể rõ sự việc trêu chị Cốc làm Dế Choắt bị oan',
+      },
+      {
+        id: 'remorse',
+        label: 'Dế Mèn ân hận, day dứt khi nghe lời dặn của Dế Choắt',
+        keywords: ['ân hận', 'hối hận', 'day dứt', 'thương', 'buồn', 'khóc', 'lời khuyên', 'lời dặn'],
+        followUp:
+          'Hay lắm! Vậy câu hỏi quan trọng nhất là: sau nỗi ân hận đó, Dế Mèn (và cả chúng ta) rút ra bài học đường đời nào cho bản thân?',
+        hint: 'Lời dặn cuối cùng của Dế Choắt: “Ở đời mà có thói hung hăng bậy bạ...”',
+        gapLabel: 'Chưa nói đến cảm xúc ân hận, hối lỗi của Dế Mèn',
+      },
+      {
+        id: 'lesson',
+        label: 'Bài học: khiêm tốn, suy nghĩ trước khi làm, yêu thương bạn bè',
+        keywords: ['bài học', 'khiêm tốn', 'suy nghĩ', 'trách nhiệm', 'yêu thương', 'giúp đỡ', 'tôn trọng', 'không bắt nạt'],
+        followUp:
+          'Tuyệt vời! Em đã nắm gần như trọn vẹn bài học rồi. Em có muốn liên hệ một ví dụ nhỏ trong lớp học của mình không?',
+        hint: 'Ví dụ: không trêu chọc bạn yếu hơn, biết nhận lỗi khi làm sai.',
+        gapLabel: 'Chưa rút ra bài học khiêm tốn & biết nghĩ cho người khác',
+      },
+    ],
+    demoAttempt1: {
+      text: 'Trong bài học đường đời đầu tiên thì [2.6s] ừm Dế Mèn rất khỏe nhưng mà hơi kiêu căng. Sau đó Dế Mèn trêu chị Cốc rồi [3.5s] à… chạy trốn vào hang làm Dế Choắt bị chết oan. Còn chỗ [2.9s] ờ… bài học rút ra thì em nhớ là phải sống tốt hơn thôi ạ.',
+      durationSec: 22,
+      fillerCount: 4,
+      pauses: [2.6, 3.5, 2.9],
+      weakConcept: 'Chưa nêu rõ bài học khiêm tốn, dám chịu trách nhiệm và suy nghĩ trước khi hành động',
+    },
+    demoAttempt2: {
+      text: 'Dế Mèn ban đầu khỏe mạnh nhưng kiêu căng, vì trò đùa trêu chị Cốc rồi trốn vào hang mà gián tiếp khiến Dế Choắt bị đánh oan. Sau đó Dế Mèn rất ân hận [1.3s] và rút ra bài học đường đời: không nên hung hăng, phải khiêm tốn, suy nghĩ trước khi làm và biết yêu thương, giúp đỡ người yếu thế.',
+      durationSec: 21,
+      fillerCount: 0,
+      pauses: [1.3],
+      weakConcept: null,
+    },
+  },
+  'nguvan6-batnat': {
+    id: 'nguvan6-batnat',
+    title: 'Ngữ văn 6 (Tập 1 — KNTT) · Bài thơ “Bắt nạt”',
+    modelAnswer:
+      'Bài thơ “Bắt nạt” của Nguyễn Thế Hoàng Linh gửi gắm thông điệp nhẹ nhàng mà sâu sắc: bắt nạt là hành vi xấu xí, yếu đuối và không đáng làm. Tác giả khuyên chúng ta nên yêu thương, bảo vệ bạn yếu hơn và thay vì bắt nạt hãy chọn những điều vui vẻ, tử tế như học hát, nhảy hip-hop hay ăn mù tạt.',
+    mirrorPrompt:
+      'Hãy nói lại bằng lời của em: <strong>Vì sao nhà thơ nói “Bắt nạt rất hôi” và khuyên không nên bắt nạt ai?</strong>',
+    openingQuestion:
+      'Trong bài thơ “Bắt nạt” (Ngữ văn 6, tập 1), theo em tại sao tác giả lại gọi hành vi bắt nạt là “rất hôi”, “yếu đuối” và khuyên chúng ta làm điều gì khác?',
+    openingHint:
+      'Em nghĩ xem: người đi bắt nạt người khác có thật sự mạnh mẽ không, hay là đang thiếu sự tự tin?',
+    quickReplies: [
+      'Vì bắt nạt là việc xấu, không phải hành động của người mạnh mẽ',
+      'Thay vì bắt nạt hãy yêu thương, bảo vệ bạn và làm điều vui vẻ',
+      'Em chưa rõ ý nghĩa của câu “đừng bắt nạt” trong bài',
+    ],
+    concepts: [
+      {
+        id: 'bad',
+        label: 'Bắt nạt là hành vi xấu, khiến người khác tổn thương',
+        keywords: ['xấu', 'hôi', 'tổn thương', 'đau', 'sợ', 'sai'],
+        followUp:
+          'Chuẩn luôn! Vậy theo em, một người hay đi bắt nạt người khác có thực sự mạnh mẽ không?',
+        hint: 'Thử đối chiếu với người biết kiềm chế và giúp đỡ bạn bè.',
+        gapLabel: 'Chưa giải thích vì sao bắt nạt là hành vi xấu, đáng chê',
+      },
+      {
+        id: 'weakness',
+        label: 'Người bắt nạt thực ra là người yếu đuối, thiếu tự tin',
+        keywords: ['yếu đuối', 'hèn', 'nhát', 'không mạnh', 'tự ti'],
+        followUp:
+          'Rất sâu sắc! Nếu thấy một bạn trong lớp bị bắt nạt, em nghĩ mình nên làm gì để vừa an toàn vừa đúng đắn?',
+        hint: 'Gợi ý: lên tiếng bảo vệ đúng cách hoặc báo cho thầy cô, bố mẹ.',
+        gapLabel: 'Chưa nhận ra bắt nạt thể hiện sự yếu đuối',
+      },
+      {
+        id: 'kindness',
+        label: 'Thay thế bằng niềm vui lành mạnh và sự yêu thương',
+        keywords: ['yêu thương', 'bảo vệ', 'vui', 'tử tế', 'hát', 'giúp đỡ', 'chia sẻ'],
+        followUp:
+          'Hay quá! Em đã nắm rõ tinh thần bài thơ. Em có thể tóm tắt ngắn gọn thông điệp gửi đến các bạn học sinh không?',
+        hint: 'Gợi ý: xây dựng tình bạn an toàn, vui vẻ và tôn trọng nhau.',
+        gapLabel: 'Chưa nêu cách thay thế bằng yêu thương, việc vui vẻ',
+      },
+    ],
+    demoAttempt1: {
+      text: 'Theo em thì bài thơ Bắt nạt nói rằng [2.7s] ừm không nên bắt nạt ai cả vì nó rất xấu. Nhưng mà [3.4s] à… tại sao người bắt nạt lại gọi là yếu đuối thì em hơi khó giải thích.',
+      durationSec: 18,
+      fillerCount: 3,
+      pauses: [2.7, 3.4],
+      weakConcept: 'Lý giải vì sao bắt nạt lại là biểu hiện của sự yếu đuối',
+    },
+    demoAttempt2: {
+      text: 'Bắt nạt là hành vi xấu làm bạn khác tổn thương. Thực ra người đi bắt nạt không hề mạnh mẽ mà rất yếu đuối [1.2s] nên tác giả khuyên chúng ta hãy yêu thương, bảo vệ bạn và chọn những hoạt động vui vẻ, tử tế hơn.',
+      durationSec: 17,
+      fillerCount: 0,
+      pauses: [1.2],
+      weakConcept: null,
+    },
+  },
   hcm: {
     id: 'hcm',
     title: 'Tư tưởng Hồ Chí Minh — Đại đoàn kết toàn dân tộc',
+    modelAnswer:
+      'Đại đoàn kết toàn dân tộc là vấn đề chiến lược lâu dài, quyết định thành công của cách mạng, lấy liên minh công – nông – trí làm nền tảng nòng cốt. Ta cần “đoàn kết có nguyên tắc” trên cơ sở lợi ích tối cao của dân tộc (cầu đồng tồn dị), tuyệt đối không thỏa hiệp một chiều vô điều kiện.',
     mirrorPrompt:
       'Hãy tự giải thích bằng lời của bạn: “Đại đoàn kết toàn dân tộc” khác gì với “thỏa hiệp một chiều”, và vì sao cần giữ vững nguyên tắc khi tập hợp lực lượng?',
     openingQuestion:
@@ -83,6 +216,8 @@ const TOPICS = {
   'supply-demand': {
     id: 'supply-demand',
     title: 'Kinh tế vi mô — Quy luật Cung và Cầu',
+    modelAnswer:
+      'Giá của chính hàng hóa thay đổi chỉ làm lượng cầu đổi và di chuyển dọc theo đường cầu. Các yếu tố ngoài giá (thu nhập, thị hiếu, giá hàng thay thế) đổi sẽ làm dịch chuyển cả đường cầu (sang trái hoặc phải). Khi thị trường có dư thừa/khan hiếm, giá sẽ tự điều chỉnh về điểm cân bằng nếu không bị áp đặt giá trần/sàn.',
     mirrorPrompt:
       'Hãy tự giải thích bằng lời của bạn: sự khác nhau giữa “di chuyển dọc đường cầu” và “dịch chuyển cả đường cầu”, kèm 1 ví dụ thực tế.',
     openingQuestion:
@@ -142,12 +277,15 @@ const TOPICS = {
 
 // State
 const state = {
-  topicId: 'hcm',
+  topicId: 'nguvan6-demen',
+  gradeLevel: 'grade-6',
   customTopic: null,
   activeTab: 'socratic',
   messages: [],
   mastered: new Set(),
   gaps: [],
+  accuracyPct: 0,
+  sessionStopped: false,
   baseline: { ...BASELINE_PRESETS.hesitant },
   baselineConfigured: false,
   mirrorMode: 'camera', // 'camera' | 'audio'
@@ -185,6 +323,7 @@ function init() {
   loadPersistedState();
   bindEvents();
   updateBaselineUI();
+  updateParentAdviceUI();
   loadTopic(state.topicId, true);
 }
 
@@ -194,6 +333,12 @@ function loadPersistedState() {
     if (savedBase) {
       state.baseline = JSON.parse(savedBase);
       state.baselineConfigured = true;
+    }
+    const savedGrade = localStorage.getItem('lumix_grade');
+    if (savedGrade) {
+      state.gradeLevel = savedGrade;
+      const gSel = $('#grade-select');
+      if (gSel) gSel.value = savedGrade;
     }
     const savedAttempts = localStorage.getItem('lumix_attempts');
     if (savedAttempts) {
@@ -208,8 +353,16 @@ function persistState() {
     if (state.baselineConfigured) {
       localStorage.setItem('lumix_baseline', JSON.stringify(state.baseline));
     }
+    localStorage.setItem('lumix_grade', state.gradeLevel);
     localStorage.setItem('lumix_attempts', JSON.stringify(state.attempts.slice(0, 8)));
   } catch (_) {}
+}
+
+function updateParentAdviceUI() {
+  const banner = $('#parent-advice-banner');
+  if (!banner) return;
+  const needsParent = PARENT_ASSIST_GRADES.has(state.gradeLevel);
+  banner.hidden = !needsParent;
 }
 
 /* ==================== EVENT BINDINGS ==================== */
@@ -229,6 +382,16 @@ function bindEvents() {
     });
   });
 
+  // Grade / Age select
+  const gradeSelect = $('#grade-select');
+  if (gradeSelect) {
+    gradeSelect.addEventListener('change', (e) => {
+      state.gradeLevel = e.target.value;
+      persistState();
+      updateParentAdviceUI();
+    });
+  }
+
   // Topic select
   $('#topic-select').addEventListener('change', (e) => {
     if (e.target.value === 'custom') {
@@ -237,6 +400,12 @@ function bindEvents() {
       loadTopic(e.target.value, true);
     }
   });
+
+  // Side stop & show model answer button
+  const sideStopBtn = $('#side-stop-answer-btn');
+  if (sideStopBtn) {
+    sideStopBtn.addEventListener('click', showModelAnswerAndStop);
+  }
 
   // Chat events
   $('#chat-form').addEventListener('submit', handleChatSubmit);
@@ -385,12 +554,16 @@ function updateBaselineUI() {
 function loadTopic(topicId, resetChat = false) {
   state.topicId = topicId;
   const topic = getCurrentTopic();
+  const topicSelect = $('#topic-select');
+  if (topicSelect && topicId !== 'custom') topicSelect.value = topicId;
   $('#mirror-prompt-text').innerHTML = topic.mirrorPrompt;
 
   if (resetChat) {
     state.messages = [];
     state.mastered = new Set();
     state.gaps = [];
+    state.accuracyPct = 0;
+    state.sessionStopped = false;
     addAiMessage(topic.openingQuestion, 'probe', topic.openingHint);
     renderQuickReplies(topic.quickReplies || []);
     renderConceptMap();
@@ -443,8 +616,8 @@ function applyCustomTopic() {
   loadTopic('custom', true);
 }
 
-function addAiMessage(text, tag = 'probe', hint = '') {
-  state.messages.push({ role: 'ai', text, tag, hint });
+function addAiMessage(text, tag = 'probe', hint = '', extra = {}) {
+  state.messages.push({ role: 'ai', text, tag, hint, ...extra });
   renderChat();
 }
 
@@ -463,15 +636,38 @@ function renderChat() {
       const tagMap = {
         probe: ['probe', 'Hỏi ngược'],
         gap: ['gap', 'Phát hiện chỗ hổng'],
-        good: ['good', 'Đang nắm chắc'],
+        good: ['good', 'Gần chuẩn xác'],
+        done: ['good', 'Đã chốt đáp án'],
       };
       const [cls, label] = tagMap[m.tag] || tagMap.probe;
+      const pctClass = m.accuracyPct >= 85 ? 'high' : m.accuracyPct >= 70 ? 'near' : '';
       el.innerHTML = `
         <div class="msg-meta">
           <span>LuMix AI</span>
           <span class="msg-tag ${cls}">${label}</span>
         </div>
         <div class="msg-bubble">${escapeHtml(m.text)}</div>
+        ${typeof m.accuracyPct === 'number' ? `
+          <div class="msg-accuracy-row">
+            <span class="msg-accuracy-pill ${pctClass}">Khớp đáp án: ${m.accuracyPct}%</span>
+            <span class="msg-accuracy-note">${escapeHtml(m.accuracyNote || '')}</span>
+          </div>
+        ` : ''}
+        ${m.modelAnswer ? `
+          <div class="model-answer-card">
+            <strong>Đáp án chuẩn tham khảo:</strong>
+            ${escapeHtml(m.modelAnswer)}
+          </div>
+        ` : ''}
+        ${m.showStopChoice && !state.sessionStopped ? `
+          <div class="stop-choice-card">
+            <div class="stop-choice-title">Câu trả lời của bạn đã gần chuẩn xác (${m.accuracyPct}%). Bạn muốn chọn gì tiếp theo?</div>
+            <div class="stop-choice-actions">
+              <button type="button" class="btn btn-teal btn-sm" data-stop-choice="stop">Dừng lại &amp; xem đáp án chuẩn</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-stop-choice="continue">Tiếp tục hỏi ngược để đạt 100%</button>
+            </div>
+          </div>
+        ` : ''}
         ${m.hint ? `
           <button type="button" class="hint-toggle" data-hint-idx="${idx}">💡 Xem gợi ý nhỏ (không lộ đáp án)</button>
           <div class="hint-box" id="hint-${idx}" hidden>${escapeHtml(m.hint)}</div>
@@ -493,7 +689,46 @@ function renderChat() {
     });
   });
 
+  box.querySelectorAll('[data-stop-choice="stop"]').forEach((btn) => {
+    btn.addEventListener('click', showModelAnswerAndStop);
+  });
+
+  box.querySelectorAll('[data-stop-choice="continue"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const topic = getCurrentTopic();
+      const unmastered = topic.concepts.filter((c) => !state.mastered.has(c.id));
+      if (unmastered.length === 0) {
+        showModelAnswerAndStop();
+      } else {
+        const next = unmastered[0];
+        addAiMessage(
+          `Tuyệt lắm! Mình tiếp tục nhé để đạt 100%: em hãy thử giải thích thêm ý “${next.label}”.`,
+          'probe',
+          next.hint
+        );
+      }
+      $('#chat-input').focus();
+    });
+  });
+
   box.scrollTop = box.scrollHeight;
+}
+
+function showModelAnswerAndStop() {
+  if (state.sessionStopped) return;
+  state.sessionStopped = true;
+  const topic = getCurrentTopic();
+  const ans =
+    topic.modelAnswer ||
+    `Đáp án chuẩn xoay quanh các ý chính: ${topic.concepts.map((c) => c.label).join('; ')}.`;
+  addAiMessage(
+    `Bạn đã dừng phần hỏi ngược ở mức ${state.accuracyPct}%. Dưới đây là đáp án chuẩn để bạn đối chiếu, sau đó hãy bấm “Mở Gương phản chiếu →” để tự nói lại bằng lời của mình nhé!`,
+    'done',
+    '',
+    { modelAnswer: ans, accuracyPct: state.accuracyPct, accuracyNote: 'Đã dừng & mở đáp án chuẩn' }
+  );
+  renderQuickReplies([]);
+  renderConceptMap();
 }
 
 function renderQuickReplies(list) {
@@ -559,10 +794,31 @@ function runLocalSocraticTurn(userText) {
     }
   });
 
+  // Compute realistic accuracy percentage vs model answer
+  const total = topic.concepts.length || 1;
+  const conceptPct = (state.mastered.size / total) * 100;
+  // Give small partial credit for thoughtful length even if exact keyword missed
+  const wordBonus = userText.trim().split(/\s+/).length >= 8 ? 8 : 0;
+  const computedPct = state.mastered.size === total
+    ? 100
+    : Math.min(95, Math.round(conceptPct + (matchedAny ? 5 : wordBonus)));
+  state.accuracyPct = Math.max(state.accuracyPct, computedPct);
+
+  const isNearAccurate = state.accuracyPct >= 70;
+  const accuracyNote =
+    state.accuracyPct >= 95
+      ? 'Chuẩn xác! Đã nắm trọn ý lõi'
+      : state.accuracyPct >= 70
+        ? 'Gần chuẩn xác — bạn có thể chọn dừng lại'
+        : state.accuracyPct >= 40
+          ? 'Đúng một phần — cần bổ sung thêm'
+          : 'Mới chạm bề mặt — thử nghĩ sâu hơn';
+
   // Detect explicit uncertainty phrases
   const isUncertain =
     lower.includes('chưa rõ') ||
     lower.includes('không biết') ||
+    lower.includes('chưa nhớ') ||
     lower.includes('bị nhầm') ||
     lower.includes('quên') ||
     lower.includes('lúng túng');
@@ -571,26 +827,29 @@ function runLocalSocraticTurn(userText) {
 
   if (unmastered.length === 0) {
     addAiMessage(
-      'Tuyệt vời! Bạn đã chạm đủ các ý lõi của chủ đề này qua phần hỏi đáp Socratic. Bước tiếp theo cực kỳ quan trọng: hãy bấm “Mở Gương phản chiếu →” để tự nói lại liền mạch bằng lời của mình nhé!',
+      `Xuất sắc! Câu trả lời của bạn đã đạt 100% ý lõi so với đáp án chuẩn. Bạn có thể dừng lại để xem đáp án tóm tắt hoặc chuyển thẳng sang Gương phản chiếu nhé!`,
       'good',
-      'Khi nói trước Gương, thử không nhìn ghi chú để kiểm tra trí nhớ thực sự.'
+      '',
+      { accuracyPct: 100, accuracyNote, showStopChoice: true }
     );
     renderQuickReplies([]);
   } else if (isUncertain) {
     const focusGap = unmastered[0];
     recordGap(focusGap);
     addAiMessage(
-      `Không sao cả, nhận ra chỗ mình chưa rõ chính là bước học tốt nhất! Hãy thử đặt mình vào một tình huống ngược lại: ${focusGap.followUp}`,
+      `Không sao cả, nhận ra chỗ mình chưa rõ chính là bước học tốt nhất! Hãy thử nghĩ lại nhẹ nhàng: ${focusGap.followUp}`,
       'gap',
-      focusGap.hint
+      focusGap.hint,
+      { accuracyPct: state.accuracyPct, accuracyNote, showStopChoice: isNearAccurate }
     );
     renderQuickReplies([]);
   } else if (newlyMastered) {
     const next = unmastered[0];
     addAiMessage(
       `${newlyMastered.followUp}`,
-      'good',
-      next ? next.hint : newlyMastered.hint
+      isNearAccurate ? 'good' : 'probe',
+      next ? next.hint : newlyMastered.hint,
+      { accuracyPct: state.accuracyPct, accuracyNote, showStopChoice: isNearAccurate }
     );
     renderQuickReplies([]);
   } else {
@@ -598,9 +857,10 @@ function runLocalSocraticTurn(userText) {
     const focusGap = unmastered[0];
     recordGap(focusGap);
     addAiMessage(
-      `Ý bạn đang có một phần đúng, nhưng mình thử hỏi ngược nhé: nếu áp dụng cách hiểu đó vào thực tế thì có lỗ hổng nào không? Bạn nghĩ sao về điểm “${focusGap.label}”?`,
-      matchedAny ? 'probe' : 'gap',
-      focusGap.hint
+      `Ý bạn đang đúng một phần (${state.accuracyPct}% so với đáp án chuẩn). Mình hỏi ngược thêm nhé: bạn nghĩ sao về điểm “${focusGap.label}”?`,
+      isNearAccurate ? 'good' : matchedAny ? 'probe' : 'gap',
+      focusGap.hint,
+      { accuracyPct: state.accuracyPct, accuracyNote, showStopChoice: isNearAccurate }
     );
     renderQuickReplies([]);
   }
@@ -664,7 +924,30 @@ function renderConceptMap() {
   const total = topic.concepts.length;
   const count = state.mastered.size;
   $('#mastery-summary').textContent = `${count} / ${total} ý lõi`;
-  $('#mastery-progress').style.width = `${total ? Math.round((count / total) * 100) : 0}%`;
+  const pctBar = $('#mastery-progress');
+  if (pctBar) pctBar.style.width = `${total ? Math.round((count / total) * 100) : 0}%`;
+
+  const accVal = $('#accuracy-score-val');
+  const accFill = $('#accuracy-bar-fill');
+  const accSub = $('#accuracy-status-label');
+  if (accVal && accFill && accSub) {
+    accVal.textContent = `${state.accuracyPct}%`;
+    accFill.style.width = `${state.accuracyPct}%`;
+    accFill.className = `progress-fill accuracy-fill ${
+      state.accuracyPct >= 85 ? 'high' : state.accuracyPct >= 70 ? 'near' : ''
+    }`;
+    if (state.sessionStopped) {
+      accSub.textContent = 'Đã dừng hỏi ngược và hiển thị đáp án chuẩn.';
+    } else if (state.accuracyPct >= 95) {
+      accSub.textContent = 'Rất chuẩn xác! Bạn có thể dừng hoặc sang Gương nói lại.';
+    } else if (state.accuracyPct >= 70) {
+      accSub.textContent = 'Gần chuẩn xác! Bạn có quyền chọn dừng lại hoặc hỏi tiếp.';
+    } else if (state.accuracyPct > 0) {
+      accSub.textContent = 'Đang tiến bộ — trả lời thêm để nâng % khớp đáp án.';
+    } else {
+      accSub.textContent = 'Hãy trả lời câu hỏi đầu tiên để AI đo % độ chính xác.';
+    }
+  }
 }
 
 function renderGaps() {

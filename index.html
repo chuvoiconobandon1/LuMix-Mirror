@@ -79,13 +79,39 @@
           <span class="step-num">4</span>
           <span class="step-label">So sánh &amp; tự sửa</span>
         </div>
-        <div class="journey-topic">
-          <label for="topic-select">Chủ đề:</label>
-          <select id="topic-select">
-            <option value="hcm">Tư tưởng HCM — Đại đoàn kết toàn dân tộc</option>
-            <option value="supply-demand">Kinh tế vi mô — Cung và Cầu</option>
-            <option value="custom">Tự nhập chủ đề của bạn...</option>
-          </select>
+        <div class="journey-selectors">
+          <div class="selector-group">
+            <label for="grade-select">Lớp / Độ tuổi:</label>
+            <select id="grade-select">
+              <option value="grade-1-5">Lớp 1–5 (6–11 tuổi)</option>
+              <option value="grade-6" selected>Lớp 6 (11–12 tuổi)</option>
+              <option value="grade-7">Lớp 7 (12–13 tuổi)</option>
+              <option value="grade-8-9">Lớp 8–9 (13–15 tuổi)</option>
+              <option value="grade-10-12">THPT (15–18 tuổi)</option>
+              <option value="uni">Sinh viên / Người lớn</option>
+            </select>
+          </div>
+          <div class="selector-group">
+            <label for="topic-select">Môn học:</label>
+            <select id="topic-select">
+              <option value="nguvan6-demen" selected>Ngữ văn 6 — Bài học đường đời đầu tiên</option>
+              <option value="nguvan6-batnat">Ngữ văn 6 — Bài thơ “Bắt nạt”</option>
+              <option value="hcm">Tư tưởng HCM — Đại đoàn kết toàn dân tộc</option>
+              <option value="supply-demand">Kinh tế vi mô — Cung và Cầu</option>
+              <option value="custom">Tự nhập môn học / chủ đề...</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Parent guidance banner for Grade 7 and below -->
+    <div class="parent-advice-banner" id="parent-advice-banner" role="note">
+      <div class="parent-advice-inner">
+        <span class="parent-icon" aria-hidden="true">👨‍👩‍👧</span>
+        <div class="parent-advice-text">
+          <strong>Lời khuyên dành cho phụ huynh &amp; học sinh (từ lớp 7 trở xuống):</strong>
+          <span id="parent-advice-msg">Nên có sự đồng hành, trợ giúp của bố mẹ hoặc người lớn khi trả lời AI hỏi ngược và trước khi bật camera/micro trên Gương. Nội dung demo tham khảo từ SGK <a href="https://sachgiaokhoa.io.vn/sgk/ngu-van-6-tap-mot/" target="_blank" rel="noopener noreferrer">Ngữ văn 6, tập một — Kết nối tri thức</a>.</span>
         </div>
       </div>
     </div>
@@ -113,7 +139,7 @@
 
             <div class="socratic-banner">
               <span class="banner-icon">💡</span>
-              <p>AI <strong>không đưa đáp án vội</strong> mà sẽ hỏi ngược, đổi giả thiết để bạn tự diễn đạt bằng lời của mình và nhận ra chỗ mình còn mơ hồ.</p>
+              <p>AI <strong>chấm % mức độ sát đáp án chuẩn</strong> sau mỗi lần trả lời. Khi câu trả lời <strong>gần chuẩn xác (≥ 70%)</strong>, bạn có thể chọn <strong>dừng lại để xem đáp án</strong> hoặc <strong>tiếp tục hỏi ngược</strong> để đạt 100%.</p>
             </div>
 
             <div class="chat-messages" id="chat-messages" role="log" aria-live="polite">
@@ -158,12 +184,25 @@
                 <h3>Bản đồ hiểu bài</h3>
                 <span class="pill-subtle" id="mastery-summary">0 / 4 ý lõi</span>
               </div>
-              <div class="progress-track">
+              <div class="accuracy-summary-box">
+                <div class="accuracy-summary-top">
+                  <span>Độ đúng với đáp án chuẩn</span>
+                  <strong id="accuracy-score-val">0%</strong>
+                </div>
+                <div class="progress-track accuracy-track">
+                  <div class="progress-fill accuracy-fill" id="accuracy-bar-fill" style="width: 0%"></div>
+                </div>
+                <div class="accuracy-summary-sub" id="accuracy-status-label">Hãy trả lời câu hỏi đầu tiên để AI đo % độ chính xác.</div>
+              </div>
+              <div class="progress-track" hidden>
                 <div class="progress-fill" id="mastery-progress" style="width: 0%"></div>
               </div>
               <ul class="concept-list" id="concept-list">
                 <!-- Populated by JS -->
               </ul>
+              <button type="button" class="btn btn-secondary btn-sm btn-full show-answer-side-btn" id="side-stop-answer-btn">
+                Dừng lại &amp; xem đáp án chuẩn
+              </button>
             </div>
 
             <div class="card gap-card" id="detected-gaps-card">
@@ -208,7 +247,7 @@
             <!-- Focus prompt carried over from Socratic AI -->
             <div class="focus-prompt" id="mirror-focus-prompt">
               <div class="focus-badge">Đề bài nói lại</div>
-              <p id="mirror-prompt-text">Hãy tự giải thích bằng lời của bạn: <strong>“Đại đoàn kết toàn dân tộc” khác gì với “thỏa hiệp một chiều”, và ai giữ vai trò nòng cốt?</strong></p>
+              <p id="mirror-prompt-text">Hãy tự kể và giải thích bằng lời của bạn: <strong>Vì sao Dế Mèn phải ân hận sau cái chết của Dế Choắt, và bài học đường đời đầu tiên em rút ra là gì?</strong></p>
             </div>
 
             <!-- Mirror Stage -->
