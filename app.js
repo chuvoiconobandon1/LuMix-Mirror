@@ -306,6 +306,15 @@ const state = {
   analyser: null,
   waveRaf: null,
   attempts: [],
+  aiEvaluations: [],
+  activeEvaluationId: null,
+  lastAudioBlob: null,
+  audioRecorder: null,
+  audioChunks: [],
+  mirrorCanvas: null,
+  mirrorRafId: null,
+  mirrorStream: null,
+  aiProxyUrl: '',
   geminiApiKey: '',
 };
 
@@ -345,7 +354,17 @@ function loadPersistedState() {
       state.attempts = JSON.parse(savedAttempts);
       renderHistory();
     }
+    const savedEvals = localStorage.getItem('lumix_ai_evaluations');
+    if (savedEvals) {
+      state.aiEvaluations = JSON.parse(savedEvals);
+    }
+    const savedProxy = localStorage.getItem('lumix_ai_proxy_url');
+    if (savedProxy) state.aiProxyUrl = savedProxy;
+    // API key is ONLY stored in sessionStorage (never localStorage or source code)
+    const sessionKey = sessionStorage.getItem('lumix_gemini_key_session');
+    if (sessionKey) state.geminiApiKey = sessionKey;
   } catch (_) {}
+  updateAiConfigStatusUI();
 }
 
 function persistState() {
@@ -354,8 +373,26 @@ function persistState() {
       localStorage.setItem('lumix_baseline', JSON.stringify(state.baseline));
     }
     localStorage.setItem('lumix_grade', state.gradeLevel);
-    localStorage.setItem('lumix_attempts', JSON.stringify(state.attempts.slice(0, 8)));
+    localStorage.setItem('lumix_attempts', JSON.stringify(state.attempts.slice(0, 12)));
+    localStorage.setItem('lumix_ai_evaluations', JSON.stringify(state.aiEvaluations.slice(0, 12)));
+    if (state.aiProxyUrl) {
+      localStorage.setItem('lumix_ai_proxy_url', state.aiProxyUrl);
+    } else {
+      localStorage.removeItem('lumix_ai_proxy_url');
+    }
   } catch (_) {}
+}
+
+function updateAiConfigStatusUI() {
+  const el = $('#ai-config-status');
+  if (!el) return;
+  if (state.aiProxyUrl) {
+    el.textContent = 'Trạng thái: Đang dùng Backend Proxy bảo mật (Gemini 2.5 Flash)';
+  } else if (state.geminiApiKey) {
+    el.textContent = 'Trạng thái: Đang dùng API Key tạm trong phiên (tự xóa khi đóng tab)';
+  } else {
+    el.textContent = 'Trạng thái: Chưa cấu hình Gemini 2.5 Flash (cần Proxy URL hoặc API Key tạm để chấm điểm AI)';
+  }
 }
 
 function updateParentAdviceUI() {
@@ -459,20 +496,87 @@ function bindEvents() {
 
   $('#apply-custom-topic-btn').addEventListener('click', applyCustomTopic);
   $('#save-settings-btn').addEventListener('click', () => {
-    state.geminiApiKey = $('#gemini-api-key').value.trim();
+    state.aiProxyUrl = ($('#ai-proxy-url')?.value || '').trim();
+    state.geminiApiKey = ($('#gemini-api-key')?.value || '').trim();
+    try {
+      if (state.geminiApiKey) {
+        sessionStorage.setItem('lumix_gemini_key_session', state.geminiApiKey);
+      } else {
+        sessionStorage.removeItem('lumix_gemini_key_session');
+      }
+    } catch (_) {}
+    persistState();
+    updateAiConfigStatusUI();
     closeModal('settings-modal');
   });
   $('#clear-all-data-btn').addEventListener('click', () => {
     localStorage.clear();
+    sessionStorage.clear();
     state.attempts = [];
+    state.aiEvaluations = [];
+    state.activeEvaluationId = null;
+    state.aiProxyUrl = '';
+    state.geminiApiKey = '';
     state.baselineConfigured = false;
     state.baseline = { ...BASELINE_PRESETS.hesitant };
     deleteCurrentRecording();
     renderHistory();
     updateBaselineUI();
+    updateAiConfigStatusUI();
     resetMetricDisplay();
+    if ($('#ai-evaluation-section')) $('#ai-evaluation-section').hidden = true;
     closeModal('settings-modal');
   });
+
+  // Reference answer toggle inside Mirror view
+  const toggleRefBtn = $('#toggle-ref-answer-btn');
+  if (toggleRefBtn) {
+    toggleRefBtn.addEventListener('click', () => {
+      const drawer = $('#mirror-reference-answer');
+      if (!drawer) return;
+      const willShow = drawer.hidden;
+      drawer.hidden = !willShow;
+      toggleRefBtn.textContent = willShow
+        ? 'Ẩn đáp án chuẩn ▴'
+        : 'Xem đáp án chuẩn trước khi nói ▾';
+    });
+  }
+
+  // AI grading & inline settings triggers
+  const openAiInline = $('#open-ai-config-inline');
+  if (openAiInline) openAiInline.addEventListener('click', () => openModal('settings-modal'));
+  const errOpenSettings = $('#error-open-settings-btn');
+  if (errOpenSettings) errOpenSettings.addEventListener('click', () => openModal('settings-modal'));
+  const errRetry = $('#error-retry-submit-btn');
+  if (errRetry) errRetry.addEventListener('click', submitRecordingToGemini);
+  const submitAiBtn = $('#submit-ai-grade-btn');
+  if (submitAiBtn) submitAiBtn.addEventListener('click', submitRecordingToGemini);
+
+  // Retry & Review result buttons inside evaluation card
+  const retryImproveBtn = $('#retry-improve-btn');
+  if (retryImproveBtn) {
+    retryImproveBtn.addEventListener('click', () => {
+      const stage = $('#mirror-stage');
+      if (stage) stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (state.mediaStream) {
+        $('#playback-video').hidden = true;
+        $('#playback-badge').hidden = true;
+        $('#mirror-video').hidden = state.mirrorMode !== 'camera';
+        $('#audio-stage').hidden = state.mirrorMode !== 'audio';
+        $('#record-toggle-btn').disabled = false;
+        $('#record-btn-label').textContent = 'Bắt đầu lần nói tiếp theo';
+      } else {
+        enableMediaDevices();
+      }
+    });
+  }
+  const reviewResultsBtn = $('#review-results-btn');
+  if (reviewResultsBtn) {
+    reviewResultsBtn.addEventListener('click', () => {
+      const sec = $('#ai-evaluation-section');
+      if (sec && !sec.hidden) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
 
   // Mirror mode toggle
   $('#mode-camera-btn').addEventListener('click', () => setMirrorMode('camera'));
@@ -505,6 +609,11 @@ function openModal(id) {
     $('#input-base-pause').value = state.baseline.avgPauseSec;
     $('#input-base-wpm').value = state.baseline.wpm;
     syncSliderLabels();
+  }
+  if (id === 'settings-modal') {
+    if ($('#ai-proxy-url')) $('#ai-proxy-url').value = state.aiProxyUrl || '';
+    if ($('#gemini-api-key')) $('#gemini-api-key').value = state.geminiApiKey || '';
+    updateAiConfigStatusUI();
   }
   $('#' + id).hidden = false;
 }
@@ -557,6 +666,12 @@ function loadTopic(topicId, resetChat = false) {
   const topicSelect = $('#topic-select');
   if (topicSelect && topicId !== 'custom') topicSelect.value = topicId;
   $('#mirror-prompt-text').innerHTML = topic.mirrorPrompt;
+  const refTextEl = $('#mirror-ref-answer-text');
+  if (refTextEl) {
+    refTextEl.textContent =
+      topic.modelAnswer ||
+      `Các ý lõi cần trình bày: ${topic.concepts.map((c) => c.label).join('; ')}.`;
+  }
 
   if (resetChat) {
     state.messages = [];
@@ -885,19 +1000,32 @@ async function tryGeminiSocraticReply(userText) {
   const topic = getCurrentTopic();
   const sys = `Bạn là gia sư AI theo phương pháp Socratic của LuMix Mirror. Chủ đề: ${topic.title}. Quy tắc bắt buộc: trả lời tiếng Việt ngắn gọn (2-3 câu), hỏi ngược hoặc đổi giả thiết để người học tự suy nghĩ, tuyệt đối không đưa đáp án trọn gói ngay.`;
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`,
-      {
+    let data = null;
+    if (state.aiProxyUrl) {
+      const res = await fetch(state.aiProxyUrl.replace(/\/$/, '') + '/socratic', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: `${sys}\n\nNgười học trả lời: ${userText}` }] }],
-        }),
-      }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        body: JSON.stringify({ prompt: `${sys}\n\nNgười học trả lời: ${userText}` }),
+      });
+      if (!res.ok) return null;
+      data = await res.json();
+    } else if (state.geminiApiKey) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: `${sys}\n\nNgười học trả lời: ${userText}` }] }],
+          }),
+        }
+      );
+      if (!res.ok) return null;
+      data = await res.json();
+    } else {
+      return null;
+    }
+    const reply = data?.reply || data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
     if (!reply) return null;
     return { reply, tag: 'probe', hint: '' };
   } catch (_) {
@@ -1084,10 +1212,49 @@ function toggleRecording() {
   else startRecording();
 }
 
+function buildMirroredVideoStream(sourceStream) {
+  const videoEl = $('#mirror-video');
+  const videoTrack = sourceStream.getVideoTracks()[0];
+  if (!videoTrack) return sourceStream;
+
+  const settings = videoTrack.getSettings ? videoTrack.getSettings() : {};
+  const w = videoEl.videoWidth || settings.width || 1280;
+  const h = videoEl.videoHeight || settings.height || 720;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  const drawFrame = () => {
+    if (!state.isRecording) return;
+    ctx.save();
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1); // Mirror horizontally ONLY (never vertical, exact aspect ratio)
+    if (videoEl.readyState >= 2) {
+      ctx.drawImage(videoEl, 0, 0, w, h);
+    }
+    ctx.restore();
+    state.mirrorRafId = requestAnimationFrame(drawFrame);
+  };
+
+  state.mirrorCanvas = canvas;
+  drawFrame();
+
+  const canvasStream = canvas.captureStream(30);
+  // Keep ORIGINAL audio track(s) completely untouched
+  sourceStream.getAudioTracks().forEach((track) => {
+    canvasStream.addTrack(track);
+  });
+  return canvasStream;
+}
+
 function startRecording() {
   if (!state.mediaStream) return;
   state.isRecording = true;
   state.recordedChunks = [];
+  state.audioChunks = [];
+  state.lastAudioBlob = null;
   state.pauses = [];
   state.liveTranscript = '';
   state.liveFillerCount = 0;
@@ -1096,6 +1263,8 @@ function startRecording() {
 
   $('#playback-video').hidden = true;
   $('#playback-badge').hidden = true;
+  $('#submit-ai-grade-btn').hidden = true;
+  $('#download-mirror-video-btn').hidden = true;
   $('#mirror-video').hidden = state.mirrorMode !== 'camera';
   $('#audio-stage').hidden = state.mirrorMode !== 'audio';
   $('#recording-hud').hidden = false;
@@ -1103,11 +1272,17 @@ function startRecording() {
   $('#record-btn-label').textContent = 'Dừng & Xem lại';
   $('#transcript-body').innerHTML = '<p class="muted-text">Đang ghi nhận lời nói của bạn…</p>';
 
-  // MediaRecorder
+  // Main MediaRecorder: mirrored video (via canvas) + original untouched audio
+  let streamToRecord = state.mediaStream;
+  if (state.mirrorMode === 'camera' && state.mediaStream.getVideoTracks().length > 0) {
+    streamToRecord = buildMirroredVideoStream(state.mediaStream);
+    state.mirrorStream = streamToRecord;
+  }
+
   const mime = state.mirrorMode === 'camera' && MediaRecorder.isTypeSupported('video/webm')
     ? 'video/webm'
     : 'audio/webm';
-  const recorder = new MediaRecorder(state.mediaStream, { mimeType: mime });
+  const recorder = new MediaRecorder(streamToRecord, { mimeType: mime });
   recorder.ondataavailable = (e) => {
     if (e.data && e.data.size > 0) state.recordedChunks.push(e.data);
   };
@@ -1115,7 +1290,32 @@ function startRecording() {
   recorder.start();
   state.mediaRecorder = recorder;
 
-  // Live Web Speech API
+  // Parallel lightweight audio-only recorder for Gemini 2.5 Flash speech analysis
+  const audioTracks = state.mediaStream.getAudioTracks();
+  if (audioTracks.length > 0) {
+    const audioOnlyStream = new MediaStream(audioTracks);
+    const audioMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+    const aRec = audioMime
+      ? new MediaRecorder(audioOnlyStream, { mimeType: audioMime })
+      : new MediaRecorder(audioOnlyStream);
+    aRec.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) state.audioChunks.push(e.data);
+    };
+    aRec.onstop = () => {
+      const type = audioMime || 'audio/webm';
+      state.lastAudioBlob = new Blob(state.audioChunks, { type });
+      const submitBtn = $('#submit-ai-grade-btn');
+      if (submitBtn && state.lastAudioBlob.size > 0) submitBtn.hidden = false;
+    };
+    aRec.start();
+    state.audioRecorder = aRec;
+  }
+
+  // Live Web Speech API (optional preview while speaking; separate from Gemini transcription)
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (SpeechRecognition) {
     const rec = new SpeechRecognition();
@@ -1160,6 +1360,10 @@ function startRecording() {
 function stopRecording() {
   state.isRecording = false;
   clearInterval(state.recTimerId);
+  if (state.mirrorRafId) {
+    cancelAnimationFrame(state.mirrorRafId);
+    state.mirrorRafId = null;
+  }
   $('#recording-hud').hidden = true;
   $('#record-toggle-btn').classList.remove('recording');
   $('#record-btn-label').textContent = 'Nói lại lần nữa';
@@ -1168,19 +1372,22 @@ function stopRecording() {
     try { state.recognition.stop(); } catch (_) {}
     state.recognition = null;
   }
+  if (state.audioRecorder && state.audioRecorder.state !== 'inactive') {
+    state.audioRecorder.stop();
+  }
   if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
     state.mediaRecorder.stop();
   }
 }
 
 function finalizeRecording() {
-  const durationSec = Math.max(4, Math.round((Date.now() - state.recStartMs) / 1000));
+  const durationSec = Math.max(2, Math.round((Date.now() - state.recStartMs) / 1000));
   const mime = state.mirrorMode === 'camera' ? 'video/webm' : 'audio/webm';
   const blob = new Blob(state.recordedChunks, { type: mime });
   if (state.recordedBlobUrl) URL.revokeObjectURL(state.recordedBlobUrl);
   state.recordedBlobUrl = URL.createObjectURL(blob);
 
-  // Switch mirror to playback view
+  // Switch mirror to playback view (video is already natively mirrored via canvas!)
   $('#mirror-video').hidden = true;
   $('#audio-stage').hidden = true;
   const pv = $('#playback-video');
@@ -1189,7 +1396,17 @@ function finalizeRecording() {
   $('#playback-badge').hidden = false;
   $('#delete-recording-btn').hidden = false;
 
-  const text = state.liveTranscript || '(Không nhận diện được chữ do môi trường ồn hoặc trình duyệt không hỗ trợ Speech-to-Text tiếng Việt — bạn vẫn xem lại được video/âm thanh của mình ở trên.)';
+  const dlBtn = $('#download-mirror-video-btn');
+  if (dlBtn) {
+    dlBtn.href = state.recordedBlobUrl;
+    dlBtn.download = `lumix-mirror-lan-${state.attempts.length + 1}.${state.mirrorMode === 'camera' ? 'webm' : 'webm'}`;
+    dlBtn.hidden = false;
+  }
+
+  const submitBtn = $('#submit-ai-grade-btn');
+  if (submitBtn) submitBtn.hidden = false;
+
+  const text = state.liveTranscript || '(Chưa có phụ đề tạm trực tiếp. Hãy nhấn “Nộp bài để AI chấm (Gemini 2.5)” để AI nhận diện chính xác từ bản ghi âm gốc.)';
   const wordCount = state.liveTranscript ? state.liveTranscript.split(/\s+/).filter(Boolean).length : Math.round(durationSec * 1.8);
   const fillerCount = state.liveFillerCount;
   const avgPauseSec = state.pauses.length
@@ -1210,6 +1427,7 @@ function finalizeRecording() {
     text,
     weakConcept: state.gaps[0]?.label || null,
     simulated: false,
+    topicId: state.topicId,
   };
 
   state.attempts.unshift(attempt);
@@ -1351,26 +1569,52 @@ function resetMetricDisplay() {
 
 function renderHistory() {
   const list = $('#history-list');
-  $('#attempt-count-pill').textContent = `${state.attempts.length} lần`;
-  if (!state.attempts.length) {
+  const totalCount = Math.max(state.attempts.length, state.aiEvaluations.length);
+  $('#attempt-count-pill').textContent = `${totalCount} lần`;
+
+  if (!state.aiEvaluations.length && !state.attempts.length) {
     list.innerHTML = '<p class="muted-text">Chưa có lần nói nào được lưu.</p>';
     return;
   }
-  list.innerHTML = state.attempts
-    .slice(0, 5)
-    .map(
-      (a) => `
-      <div class="history-item">
-        <div>
-          <strong>Lần ${a.number}${a.simulated ? ' (Mẫu)' : ''}</strong>
-          <span>${a.timestamp} · ${a.durationSec}s · ${a.wpm} từ/phút</span>
-        </div>
-        <span class="${a.fillerPerMin <= state.baseline.fillerPerMin + 1.2 ? 'pill-teal' : 'pill-amber'}">
-          ${a.fillerPerMin.toFixed(1)} ậm ừ/p
-        </span>
-      </div>`
-    )
-    .join('');
+
+  const evalCards = state.aiEvaluations.slice(0, 6).map((ev) => `
+    <div class="history-item clickable" data-eval-id="${ev.id}" title="Nhấn để xem lại kết quả AI lần này">
+      <div>
+        <strong>Lần ${ev.attemptNumber} · ${escapeHtml(ev.topicTitle.split('·')[0].trim())}</strong>
+        <span>${ev.timestamp} · Gemini 2.5 Flash</span>
+      </div>
+      <span class="${ev.overallScore >= 7 ? 'pill-teal' : 'pill-amber'}">
+        ${ev.overallScore.toFixed(1)} / 10
+      </span>
+    </div>
+  `);
+
+  const localCards = state.attempts.slice(0, 3).map((a) => `
+    <div class="history-item">
+      <div>
+        <strong>Bản ghi ${a.number}${a.simulated ? ' (Mẫu)' : ''}</strong>
+        <span>${a.timestamp} · ${a.durationSec}s · ${a.wpm} từ/phút</span>
+      </div>
+      <span class="${a.fillerPerMin <= state.baseline.fillerPerMin + 1.2 ? 'pill-teal' : 'pill-amber'}">
+        ${a.fillerPerMin.toFixed(1)} ậm ừ/p
+      </span>
+    </div>
+  `);
+
+  list.innerHTML = evalCards.concat(localCards).join('');
+  list.querySelectorAll('[data-eval-id]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const id = Number(el.dataset.evalId);
+      const ev = state.aiEvaluations.find((x) => x.id === id);
+      if (ev) {
+        const sameTopicPrev = state.aiEvaluations
+          .filter((x) => x.topicId === ev.topicId && x.id < ev.id)
+          .sort((a, b) => b.id - a.id)[0] || null;
+        renderAiEvaluation(ev, sameTopicPrev);
+        $('#ai-evaluation-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  });
 }
 
 function deleteCurrentRecording() {
@@ -1378,10 +1622,13 @@ function deleteCurrentRecording() {
     URL.revokeObjectURL(state.recordedBlobUrl);
     state.recordedBlobUrl = null;
   }
+  state.lastAudioBlob = null;
   $('#playback-video').hidden = true;
   $('#playback-badge').hidden = true;
   $('#delete-recording-btn').hidden = true;
   $('#simulate-attempt2-btn').hidden = true;
+  if ($('#submit-ai-grade-btn')) $('#submit-ai-grade-btn').hidden = true;
+  if ($('#download-mirror-video-btn')) $('#download-mirror-video-btn').hidden = true;
   if (state.mediaStream) {
     $('#mirror-video').hidden = state.mirrorMode !== 'camera';
     $('#audio-stage').hidden = state.mirrorMode !== 'audio';
@@ -1390,6 +1637,387 @@ function deleteCurrentRecording() {
     $('#mirror-placeholder').hidden = false;
   }
   $('#transcript-body').innerHTML = '<p class="muted-text">Đã xóa bản ghi cục bộ. Lời nói mới sẽ hiện ở đây.</p>';
+}
+
+/* ==================== GEMINI 2.5 FLASH SPEECH GRADING ==================== */
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const base64 = result.split(',')[1] || '';
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+function showAiLoading() {
+  const sec = $('#ai-evaluation-section');
+  sec.hidden = false;
+  $('#ai-loading-state').hidden = false;
+  $('#ai-error-state').hidden = true;
+  $('#ai-results-container').hidden = true;
+  sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function showAiError(title, message) {
+  const sec = $('#ai-evaluation-section');
+  sec.hidden = false;
+  $('#ai-loading-state').hidden = true;
+  $('#ai-results-container').hidden = true;
+  $('#ai-error-state').hidden = false;
+  $('#ai-error-title').textContent = title;
+  $('#ai-error-message').textContent = message;
+  sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function buildGeminiGradingPrompt(topic) {
+  const refAnswer =
+    topic.modelAnswer ||
+    topic.concepts.map((c) => `- ${c.label}`).join('\n');
+  const keyPoints = topic.concepts.map((c, i) => `${i + 1}. ${c.label}`).join('\n');
+
+  return `Bạn là chuyên gia đánh giá hiểu bài bằng lời nói của LuMix Mirror (sử dụng Google Gemini 2.5 Flash).
+
+NHIỆM VỤ:
+Hãy nghe kỹ toàn bộ bản ghi âm tiếng Việt đính kèm, sau đó thực hiện đúng các bước sau:
+1. Chép lại đầy đủ, trung thực toàn bộ lời nói người dùng đã nói thành tiếng Việt (chia thành các đoạn ngắn dễ đọc).
+2. Nếu bản ghi im lặng, quá ồn hoặc hoàn toàn không có lời nói rõ ràng, đặt "noSpeech": true và để trống các mảng điểm.
+3. Phân tích ngữ nghĩa thực sự những gì người dùng ĐÃ TRÌNH BÀY. KHÔNG tự suy đoán kiến thức người dùng chưa nói.
+4. Đối chiếu với đáp án chuẩn dưới đây. CHẤP NHẬN cách diễn đạt khác (paraphrasing), từ ngữ riêng, đổi thứ tự trình bày, ví dụ khác nếu đúng bản chất. TUYỆT ĐỐI KHÔNG chấm điểm theo trùng khớp từ khóa đơn thuần, và KHÔNG trừ điểm vì giọng vùng miền hay chất giọng.
+5. Chấm điểm trên thang 10 theo đúng rubric:
+   - accuracy: Độ chính xác kiến thức (tối đa 4 điểm)
+   - completeness: Mức độ đầy đủ các ý chính (tối đa 3 điểm)
+   - explanation: Khả năng giải thích và làm rõ vấn đề (tối đa 2 điểm)
+   - structure: Khả năng liên kết, tổ chức nội dung (tối đa 1 điểm)
+   overallScore = tổng 4 mục trên (làm tròn 1 chữ số thập phân).
+
+ĐỀ BÀI: ${topic.title}
+ĐÁP ÁN CHUẨN:
+${refAnswer}
+
+CÁC Ý KIẾN THỨC CHÍNH CẦN ĐỐI CHIẾU:
+${keyPoints}
+
+BẮT BUỘC TRẢ VỀ DUY NHẤT 1 OBJECT JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC:
+{
+  "noSpeech": false,
+  "transcript": "Toàn bộ lời nói nhận diện được",
+  "paragraphs": ["Đoạn 1...", "Đoạn 2..."],
+  "overallScore": 0.0,
+  "understandingPercent": 0,
+  "rubric": {
+    "accuracy": 0.0,
+    "completeness": 0.0,
+    "explanation": 0.0,
+    "structure": 0.0
+  },
+  "summary": "Nhận xét tổng quan ngắn gọn, khích lệ",
+  "comparisonTable": [
+    {
+      "standardPoint": "Ý kiến thức trong đáp án chuẩn",
+      "userContent": "Nội dung người dùng đã trình bày (hoặc 'Chưa đề cập')",
+      "status": "full | paraphrase | partial | wrong | missing",
+      "statusLabel": "Đúng và đầy đủ | Diễn đạt khác nhưng đúng bản chất | Đúng nhưng chưa đầy đủ | Sai kiến thức | Chưa đề cập",
+      "note": "Giải thích ngắn"
+    }
+  ],
+  "strengths": ["Điểm hiểu tốt 1"],
+  "missingPoints": ["Ý còn thiếu 1"],
+  "misconceptions": ["Ý hiểu sai (nếu không có thì để mảng rỗng)"],
+  "suggestions": ["Gợi ý cụ thể để đạt điểm cao hơn"],
+  "sampleAnswer": "Một câu trả lời mẫu ngắn gọn, dễ nhớ để người học tham khảo"
+}`;
+}
+
+async function submitRecordingToGemini() {
+  if (!state.lastAudioBlob || state.lastAudioBlob.size === 0) {
+    showAiError(
+      'Chưa có bản ghi âm để nộp',
+      'Vui lòng bật micro (hoặc camera gương), trình bày lại kiến thức và nhấn “Dừng & Xem lại” trước khi bấm Nộp bài.'
+    );
+    return;
+  }
+
+  if (state.lastAudioBlob.size > MAX_AUDIO_BYTES) {
+    showAiError(
+      'Bản ghi âm vượt quá giới hạn dung lượng',
+      `Dung lượng hiện tại ${(state.lastAudioBlob.size / (1024 * 1024)).toFixed(1)} MB vượt giới hạn 15 MB. Hãy trình bày ngắn gọn hơn rồi nộp lại.`
+    );
+    return;
+  }
+
+  if (!state.aiProxyUrl && !state.geminiApiKey) {
+    showAiError(
+      'Chưa cấu hình Google Gemini 2.5 Flash',
+      'Website chạy trên GitHub Pages không nhúng sẵn API Key để bảo mật. Vui lòng nhập URL Cloudflare Worker Proxy hoặc API Key Gemini tạm thời trong mục Cài đặt (chỉ lưu trong phiên hiện tại).'
+    );
+    return;
+  }
+
+  showAiLoading();
+
+  try {
+    const topic = getCurrentTopic();
+    const audioBase64 = await blobToBase64(state.lastAudioBlob);
+    const mimeType = (state.lastAudioBlob.type || 'audio/webm').split(';')[0];
+    const promptText = buildGeminiGradingPrompt(topic);
+
+    let rawJsonText = '';
+
+    if (state.aiProxyUrl) {
+      const res = await fetch(state.aiProxyUrl.replace(/\/$/, '') + '/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: promptText,
+          audioBase64,
+          mimeType,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`Proxy trả về lỗi HTTP ${res.status}. ${errBody.slice(0, 140)}`);
+      }
+      const data = await res.json();
+      rawJsonText =
+        data?.text ||
+        data?.candidates?.[0]?.content?.parts?.[0]?.text ||
+        (typeof data === 'object' && data.overallScore !== undefined ? JSON.stringify(data) : '');
+    } else {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  { text: promptText },
+                  {
+                    inlineData: {
+                      mimeType,
+                      data: audioBase64,
+                    },
+                  },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: 'application/json',
+            },
+          }),
+        }
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || `Lỗi kết nối Gemini API (HTTP ${res.status}).`);
+      }
+      const data = await res.json();
+      rawJsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    }
+
+    const parsed = parseAiJsonSafely(rawJsonText);
+    if (!parsed) {
+      throw new Error('Phản hồi từ AI không đúng định dạng JSON mong đợi. Vui lòng thử nộp lại.');
+    }
+
+    if (parsed.noSpeech || !String(parsed.transcript || '').trim()) {
+      showAiError(
+        'Không nhận diện được lời nói rõ ràng',
+        'AI không nghe thấy lời nói rõ trong bản ghi âm. Bạn hãy kiểm tra micro, nói to rõ hơn và ghi lại nhé.'
+      );
+      return;
+    }
+
+    // Clamp rubric scores cleanly
+    const acc = clamp(Number(parsed.rubric?.accuracy || 0), 0, 4);
+    const comp = clamp(Number(parsed.rubric?.completeness || 0), 0, 3);
+    const exp = clamp(Number(parsed.rubric?.explanation || 0), 0, 2);
+    const str = clamp(Number(parsed.rubric?.structure || 0), 0, 1);
+    const overallScore = Number((acc + comp + exp + str).toFixed(1));
+    const understandingPct = clamp(
+      Math.round(Number(parsed.understandingPercent || overallScore * 10)),
+      0,
+      100
+    );
+
+    const sameTopicHistory = state.aiEvaluations
+      .filter((x) => x.topicId === topic.id)
+      .sort((a, b) => b.id - a.id);
+    const previousEval = sameTopicHistory[0] || null;
+
+    const evaluation = {
+      id: Date.now(),
+      attemptNumber: sameTopicHistory.length + 1,
+      topicId: topic.id,
+      topicTitle: topic.title,
+      timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+      transcript: String(parsed.transcript).trim(),
+      paragraphs: Array.isArray(parsed.paragraphs) && parsed.paragraphs.length
+        ? parsed.paragraphs
+        : [String(parsed.transcript).trim()],
+      overallScore,
+      understandingPercent: understandingPct,
+      rubric: { accuracy: acc, completeness: comp, explanation: exp, structure: str },
+      summary: parsed.summary || 'Đã hoàn thành đánh giá mức độ hiểu bài.',
+      comparisonTable: Array.isArray(parsed.comparisonTable) ? parsed.comparisonTable : [],
+      strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
+      missingPoints: Array.isArray(parsed.missingPoints) ? parsed.missingPoints : [],
+      misconceptions: Array.isArray(parsed.misconceptions) ? parsed.misconceptions : [],
+      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+      sampleAnswer: parsed.sampleAnswer || topic.modelAnswer || '',
+    };
+
+    // Save WITHOUT overwriting previous results
+    state.aiEvaluations.unshift(evaluation);
+    state.activeEvaluationId = evaluation.id;
+    persistState();
+    renderAiEvaluation(evaluation, previousEval);
+    renderHistory();
+  } catch (err) {
+    showAiError(
+      'Kết nối AI phân tích thất bại',
+      err?.message || 'Đã xảy ra lỗi khi gửi bản ghi âm tới Google Gemini 2.5 Flash. Vui lòng thử lại.'
+    );
+  }
+}
+
+function parseAiJsonSafely(text) {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    const match = text.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[0]);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+function clamp(val, min, max) {
+  if (Number.isNaN(val)) return min;
+  return Math.min(max, Math.max(min, val));
+}
+
+function normalizeStatusClass(status) {
+  const s = String(status || '').toLowerCase();
+  if (s.includes('paraphrase')) return 'status-paraphrase';
+  if (s.includes('full')) return 'status-full';
+  if (s.includes('partial')) return 'status-partial';
+  if (s.includes('wrong')) return 'status-wrong';
+  return 'status-missing';
+}
+
+function renderAiEvaluation(ev, prevEv) {
+  $('#ai-evaluation-section').hidden = false;
+  $('#ai-loading-state').hidden = true;
+  $('#ai-error-state').hidden = true;
+  $('#ai-results-container').hidden = false;
+
+  // A. Score & Rubric
+  $('#eval-attempt-num').textContent = ev.attemptNumber;
+  $('#eval-timestamp-pill').textContent = `Lúc ${ev.timestamp}`;
+  $('#eval-overall-score').textContent = ev.overallScore.toFixed(1);
+  $('#eval-understanding-pct').textContent = `${ev.understandingPercent}%`;
+  $('#eval-understanding-bar').style.width = `${ev.understandingPercent}%`;
+  $('#eval-summary-text').textContent = ev.summary;
+
+  $('#rubric-accuracy-val').textContent = `${ev.rubric.accuracy.toFixed(1)} / 4`;
+  $('#rubric-accuracy-bar').style.width = `${(ev.rubric.accuracy / 4) * 100}%`;
+  $('#rubric-completeness-val').textContent = `${ev.rubric.completeness.toFixed(1)} / 3`;
+  $('#rubric-completeness-bar').style.width = `${(ev.rubric.completeness / 3) * 100}%`;
+  $('#rubric-explanation-val').textContent = `${ev.rubric.explanation.toFixed(1)} / 2`;
+  $('#rubric-explanation-bar').style.width = `${(ev.rubric.explanation / 2) * 100}%`;
+  $('#rubric-structure-val').textContent = `${ev.rubric.structure.toFixed(1)} / 1`;
+  $('#rubric-structure-bar').style.width = `${(ev.rubric.structure / 1) * 100}%`;
+
+  // B. Transcript paragraphs
+  $('#eval-transcript-paragraphs').innerHTML = ev.paragraphs
+    .map((p) => `<p>${escapeHtml(p)}</p>`)
+    .join('');
+
+  // C. 3-Column Comparison Table
+  $('#eval-comparison-tbody').innerHTML = ev.comparisonTable.length
+    ? ev.comparisonTable
+        .map((row) => {
+          const cls = normalizeStatusClass(row.status);
+          return `
+            <tr>
+              <td><strong>${escapeHtml(row.standardPoint || '')}</strong></td>
+              <td>${escapeHtml(row.userContent || 'Chưa đề cập')}</td>
+              <td>
+                <span class="status-badge ${cls}">${escapeHtml(row.statusLabel || row.status || 'Chưa rõ')}</span>
+                ${row.note ? `<div class="muted-text" style="margin-top:4px;font-size:11.5px">${escapeHtml(row.note)}</div>` : ''}
+              </td>
+            </tr>
+          `;
+        })
+        .join('')
+    : '<tr><td colspan="3" class="muted-text">Chưa có dòng đối chiếu chi tiết.</td></tr>';
+
+  // D. Feedback lists
+  fillList('#fb-strengths-list', ev.strengths, 'Chưa ghi nhận ý nổi bật.');
+  fillList('#fb-missing-list', ev.missingPoints, 'Không còn ý chính bị thiếu!');
+  fillList('#fb-misconceptions-list', ev.misconceptions, 'Không phát hiện hiểu sai kiến thức.');
+  fillList('#fb-suggestions-list', ev.suggestions, 'Hãy tiếp tục luyện nói mạch lạc hơn trước Gương.');
+  $('#fb-sample-answer').textContent = ev.sampleAnswer || '';
+
+  // Progress comparison across attempts
+  const progCard = $('#progress-comparison-card');
+  if (prevEv) {
+    progCard.hidden = false;
+    const diff = Number((ev.overallScore - prevEv.overallScore).toFixed(1));
+    $('#prog-prev-score').textContent = `${prevEv.overallScore.toFixed(1)} / 10`;
+    $('#prog-cur-score').textContent = `${ev.overallScore.toFixed(1)} / 10`;
+    $('#prog-delta-badge').textContent = diff > 0
+      ? `Tiến bộ +${diff.toFixed(1)} điểm`
+      : diff === 0
+        ? 'Giữ nguyên phong độ'
+        : `Giảm ${diff.toFixed(1)} điểm`;
+
+    const improved = [];
+    const stillMissing = [];
+    ev.comparisonTable.forEach((curRow) => {
+      const prevRow = prevEv.comparisonTable.find((r) => r.standardPoint === curRow.standardPoint);
+      const curGood = curRow.status === 'full' || curRow.status === 'paraphrase';
+      const prevGood = prevRow && (prevRow.status === 'full' || prevRow.status === 'paraphrase');
+      if (curGood && prevRow && !prevGood) {
+        improved.push(curRow.standardPoint);
+      }
+      if (curRow.status === 'missing' || curRow.status === 'partial' || curRow.status === 'wrong') {
+        stillMissing.push(curRow.standardPoint);
+      }
+    });
+
+    fillList('#prog-improved-list', improved, 'Củng cố thêm để bật rõ hơn những ý đã cải thiện.');
+    fillList('#prog-still-missing-list', stillMissing, 'Tuyệt vời! Bạn đã lấp đầy tất cả các ý chính.');
+    $('#prog-summary-note').textContent = diff > 0
+      ? `Bạn đã tiến bộ rõ rệt từ lần ${prevEv.attemptNumber} (${prevEv.overallScore.toFixed(1)}) lên lần ${ev.attemptNumber} (${ev.overallScore.toFixed(1)}).`
+      : `Kết quả được lưu riêng để bạn tiếp tục đối chiếu và cải thiện ở lần nói tiếp theo.`;
+  } else {
+    progCard.hidden = true;
+  }
+}
+
+function fillList(selector, items, fallbackText) {
+  const el = $(selector);
+  if (!el) return;
+  if (!items || !items.length) {
+    el.innerHTML = `<li>${escapeHtml(fallbackText)}</li>`;
+    return;
+  }
+  el.innerHTML = items.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
 }
 
 function countFillers(text) {
