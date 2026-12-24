@@ -284,6 +284,9 @@ const state = {
   messages: [],
   mastered: new Set(),
   gaps: [],
+  conceptStatus: {}, // id ý -> 'correct' | 'partial' | 'wrong' (AI đã kiểm tra)
+  chatSession: 0,
+  chatBusy: false,
   accuracyPct: 0,
   sessionStopped: false,
   baseline: { ...BASELINE_PRESETS.hesitant },
@@ -677,6 +680,9 @@ function loadTopic(topicId, resetChat = false) {
     state.messages = [];
     state.mastered = new Set();
     state.gaps = [];
+    state.conceptStatus = {};
+    state.chatSession += 1;
+    state.chatBusy = false;
     state.accuracyPct = 0;
     state.sessionStopped = false;
     addAiMessage(topic.openingQuestion, 'probe', topic.openingHint);
@@ -753,6 +759,15 @@ function renderChat() {
         gap: ['gap', 'Phát hiện chỗ hổng'],
         good: ['good', 'Gần chuẩn xác'],
         done: ['good', 'Đã chốt đáp án'],
+        correct: ['good', 'Đúng'],
+        partial: ['gap', 'Đúng một phần'],
+        incorrect: ['wrong', 'Chưa đúng'],
+        unsure: ['probe', 'Cùng gỡ rối'],
+        off_topic: ['gap', 'Lạc đề'],
+        unclear: ['probe', 'Cần nói rõ hơn'],
+        offline: ['probe', 'Chưa kiểm tra đúng sai'],
+        error: ['gap', 'Chưa kiểm tra được'],
+        pending: ['probe', 'Đang kiểm tra'],
       };
       const [cls, label] = tagMap[m.tag] || tagMap.probe;
       const pctClass = m.accuracyPct >= 85 ? 'high' : m.accuracyPct >= 70 ? 'near' : '';
@@ -762,9 +777,12 @@ function renderChat() {
           <span class="msg-tag ${cls}">${label}</span>
         </div>
         <div class="msg-bubble">${escapeHtml(m.text)}</div>
+        ${(m.errorQuotes || []).length ? `
+          <div class="msg-error-quotes"><strong>Chỗ cần xem lại:</strong> ${m.errorQuotes.map((q) => `“${escapeHtml(q)}”`).join('; ')}</div>
+        ` : ''}
         ${typeof m.accuracyPct === 'number' ? `
           <div class="msg-accuracy-row">
-            <span class="msg-accuracy-pill ${pctClass}">Khớp đáp án: ${m.accuracyPct}%</span>
+            <span class="msg-accuracy-pill ${pctClass}">${m.offline ? 'Ý đã nhắc tới' : 'Khớp đáp án'}: ${m.accuracyPct}%</span>
             <span class="msg-accuracy-note">${escapeHtml(m.accuracyNote || '')}</span>
           </div>
         ` : ''}
@@ -776,7 +794,7 @@ function renderChat() {
         ` : ''}
         ${m.showStopChoice && !state.sessionStopped ? `
           <div class="stop-choice-card">
-            <div class="stop-choice-title">Câu trả lời của bạn đã gần chuẩn xác (${m.accuracyPct}%). Bạn muốn chọn gì tiếp theo?</div>
+            <div class="stop-choice-title">${m.offline ? 'Bạn đã nhắc tới phần lớn các ý' : 'Câu trả lời của bạn đã gần chuẩn xác'} (${m.accuracyPct}%). Bạn muốn chọn gì tiếp theo?</div>
             <div class="stop-choice-actions">
               <button type="button" class="btn btn-teal btn-sm" data-stop-choice="stop">Dừng lại &amp; xem đáp án chuẩn</button>
               <button type="button" class="btn btn-secondary btn-sm" data-stop-choice="continue">Tiếp tục hỏi ngược để đạt 100%</button>
@@ -871,23 +889,108 @@ async function handleChatSubmit(e) {
   if (e && e.preventDefault) e.preventDefault();
   const input = $('#chat-input');
   const text = input.value.trim();
-  if (!text) return;
+  if (!text || state.chatBusy) return;
   input.value = '';
+  state.messages = state.messages.filter((m) => m.tag !== 'error');
   addUserMessage(text);
+  const userMessage = state.messages[state.messages.length - 1];
 
-  // If user configured a Gemini API key, try live Socratic call first
-  if (state.geminiApiKey) {
-    const liveReply = await tryGeminiSocraticReply(text);
-    if (liveReply) {
-      addAiMessage(liveReply.reply, liveReply.tag, liveReply.hint);
-      renderConceptMap();
-      renderGaps();
-      return;
-    }
+  if (!hasAiConfig()) {
+    // Chưa kết nối AI: chỉ dò được từ khóa, không biết đúng hay sai
+    setTimeout(() => runLocalSocraticTurn(text), 320);
+    return;
   }
 
-  // Local instant Socratic engine
-  setTimeout(() => runLocalSocraticTurn(text), 320);
+  const session = state.chatSession;
+  const topic = getCurrentTopic();
+  const history = state.messages.slice();
+  state.chatBusy = true;
+  addAiMessage('Đang kiểm tra câu trả lời của bạn…', 'pending');
+  const pending = state.messages[state.messages.length - 1];
+  try {
+    const result = await callGeminiValidated({
+      route: 'socratic',
+      prompt: LumixAI.buildSocraticPrompt(topic, history, state.conceptStatus),
+      schema: LumixAI.socraticSchema(topic),
+      validate: (raw) => LumixAI.evaluateSocratic(raw, topic, text, state.conceptStatus),
+    });
+    // Người học đã đổi chủ đề hoặc bắt đầu lại trong lúc chờ
+    if (session !== state.chatSession) return;
+    state.messages = state.messages.filter((m) => m !== pending);
+    applySocraticResult(topic, result);
+  } catch (err) {
+    if (session !== state.chatSession) return;
+    // Không đoán đúng sai khi AI lỗi: trả câu trả lời về ô nhập để gửi lại
+    state.messages = state.messages.filter((m) => m !== pending && m !== userMessage);
+    if (!input.value) input.value = text;
+    addAiMessage(
+      `Mình chưa kiểm tra được câu trả lời này nên chưa tính vào tiến độ. Bạn bấm gửi lại nhé. (${err?.message || 'Lỗi kết nối AI'})`,
+      'error'
+    );
+  } finally {
+    if (session === state.chatSession) state.chatBusy = false;
+  }
+}
+
+function applySocraticResult(topic, result) {
+  state.conceptStatus = result.conceptStatus;
+  state.mastered = new Set(topic.concepts.filter((c) => result.conceptStatus[c.id] === 'correct').map((c) => c.id));
+  state.accuracyPct = result.percent;
+
+  // Chỗ hổng: ý vừa nói sai, ý sai từ trước chưa sửa, ý mới đúng một phần
+  state.gaps = topic.concepts
+    .filter((c) => ['wrong', 'partial'].includes(result.conceptStatus[c.id]))
+    .map((c) => {
+      const isWrong = result.conceptStatus[c.id] === 'wrong';
+      const quote = result.wrongQuotes.find((w) => w.id === c.id)?.quote;
+      const before = state.gaps.find((g) => g.id === c.id && g.isWrong);
+      return {
+        id: c.id,
+        isWrong,
+        label: !isWrong ? c.gapLabel : quote ? `Nói chưa đúng: “${quote}”` : before?.label || c.gapLabel,
+        hint: c.hint,
+      };
+    });
+  if (result.verdict === 'unsure') {
+    const next = topic.concepts.find((c) => !state.mastered.has(c.id));
+    if (next) recordGap(next);
+  }
+
+  const hasWrong = topic.concepts.some((c) => result.conceptStatus[c.id] === 'wrong');
+  const noteByVerdict = {
+    correct: 'Kiến thức đúng',
+    partial: result.errorQuotes.length ? 'Có phần đúng, có phần cần sửa' : 'Đúng nhưng chưa đủ ý',
+    incorrect: 'Có chỗ sai cần sửa lại',
+    unsure: 'Chưa rõ cũng không sao, mình gỡ dần',
+    off_topic: 'Chưa đúng trọng tâm câu hỏi',
+    unclear: 'Chưa đủ rõ để xác định đúng hay sai',
+  };
+  addAiMessage(result.reply, result.verdict, result.hint, {
+    accuracyPct: state.accuracyPct,
+    accuracyNote: noteByVerdict[result.verdict] || '',
+    errorQuotes: result.errorQuotes,
+    showStopChoice: state.accuracyPct >= 70 && !hasWrong && !result.errorQuotes.length,
+  });
+  renderQuickReplies([]);
+  updateMirrorFocusFromGaps();
+  renderConceptMap();
+  renderGaps();
+}
+
+function updateMirrorFocusFromGaps() {
+  if (!state.gaps.length) {
+    $('#mirror-prompt-text').innerHTML = getCurrentTopic().mirrorPrompt;
+    return;
+  }
+  $('#mirror-prompt-text').innerHTML =
+    `Trọng tâm cần nói lại rõ hơn: <strong>${escapeHtml(state.gaps[0].label)}</strong>. Hãy giải thích lại bằng lời của bạn trước Gương và so sánh với mốc đầu vào.`;
+}
+
+// Lời dẫn soạn sẵn mở đầu bằng lời khen; bỏ đi vì chế độ này không biết câu trả lời có đúng không.
+function withoutPraise(text) {
+  return text
+    .replace(/^[^!?.]{1,40}!\s*/, '')
+    .replace(/^(Em|Bạn) đã n[^.?!]*\.\s*/, '');
 }
 
 function runLocalSocraticTurn(userText) {
@@ -920,14 +1023,7 @@ function runLocalSocraticTurn(userText) {
   state.accuracyPct = Math.max(state.accuracyPct, computedPct);
 
   const isNearAccurate = state.accuracyPct >= 70;
-  const accuracyNote =
-    state.accuracyPct >= 95
-      ? 'Chuẩn xác! Đã nắm trọn ý lõi'
-      : state.accuracyPct >= 70
-        ? 'Gần chuẩn xác — bạn có thể chọn dừng lại'
-        : state.accuracyPct >= 40
-          ? 'Đúng một phần — cần bổ sung thêm'
-          : 'Mới chạm bề mặt — thử nghĩ sâu hơn';
+  const accuracyNote = 'Chỉ dò từ khóa, chưa kiểm tra đúng sai';
 
   // Detect explicit uncertainty phrases
   const isUncertain =
@@ -942,10 +1038,10 @@ function runLocalSocraticTurn(userText) {
 
   if (unmastered.length === 0) {
     addAiMessage(
-      `Xuất sắc! Câu trả lời của bạn đã đạt 100% ý lõi so với đáp án chuẩn. Bạn có thể dừng lại để xem đáp án tóm tắt hoặc chuyển thẳng sang Gương phản chiếu nhé!`,
-      'good',
+      'Bạn đã nhắc tới đủ các ý chính. Hãy mở đáp án chuẩn để tự kiểm tra xem mình nói đúng chưa, hoặc kết nối Gemini trong Cài đặt để AI kiểm tra giúp.',
+      'offline',
       '',
-      { accuracyPct: 100, accuracyNote, showStopChoice: true }
+      { accuracyPct: 100, accuracyNote, offline: true, showStopChoice: true }
     );
     renderQuickReplies([]);
   } else if (isUncertain) {
@@ -955,16 +1051,16 @@ function runLocalSocraticTurn(userText) {
       `Không sao cả, nhận ra chỗ mình chưa rõ chính là bước học tốt nhất! Hãy thử nghĩ lại nhẹ nhàng: ${focusGap.followUp}`,
       'gap',
       focusGap.hint,
-      { accuracyPct: state.accuracyPct, accuracyNote, showStopChoice: isNearAccurate }
+      { accuracyPct: state.accuracyPct, accuracyNote, offline: true, showStopChoice: isNearAccurate }
     );
     renderQuickReplies([]);
   } else if (newlyMastered) {
     const next = unmastered[0];
     addAiMessage(
-      `${newlyMastered.followUp}`,
-      isNearAccurate ? 'good' : 'probe',
+      withoutPraise(newlyMastered.followUp),
+      'offline',
       next ? next.hint : newlyMastered.hint,
-      { accuracyPct: state.accuracyPct, accuracyNote, showStopChoice: isNearAccurate }
+      { accuracyPct: state.accuracyPct, accuracyNote, offline: true, showStopChoice: isNearAccurate }
     );
     renderQuickReplies([]);
   } else {
@@ -972,19 +1068,16 @@ function runLocalSocraticTurn(userText) {
     const focusGap = unmastered[0];
     recordGap(focusGap);
     addAiMessage(
-      `Ý bạn đang đúng một phần (${state.accuracyPct}% so với đáp án chuẩn). Mình hỏi ngược thêm nhé: bạn nghĩ sao về điểm “${focusGap.label}”?`,
-      isNearAccurate ? 'good' : matchedAny ? 'probe' : 'gap',
+      `Mình hỏi thêm nhé: bạn nghĩ sao về điểm “${focusGap.label}”?`,
+      'offline',
       focusGap.hint,
-      { accuracyPct: state.accuracyPct, accuracyNote, showStopChoice: isNearAccurate }
+      { accuracyPct: state.accuracyPct, accuracyNote, offline: true, showStopChoice: isNearAccurate }
     );
     renderQuickReplies([]);
   }
 
   // Carry detected gap into Mirror prompt
-  if (state.gaps.length > 0) {
-    $('#mirror-prompt-text').innerHTML =
-      `Trọng tâm cần nói lại rõ hơn: <strong>${escapeHtml(state.gaps[0].label)}</strong>. Hãy giải thích lại bằng lời của bạn trước Gương và so sánh với mốc đầu vào.`;
-  }
+  if (state.gaps.length > 0) updateMirrorFocusFromGaps();
 
   renderConceptMap();
   renderGaps();
@@ -996,40 +1089,57 @@ function recordGap(concept) {
   }
 }
 
-async function tryGeminiSocraticReply(userText) {
-  const topic = getCurrentTopic();
-  const sys = `Bạn là gia sư AI theo phương pháp Socratic của LuMix Mirror. Chủ đề: ${topic.title}. Quy tắc bắt buộc: trả lời tiếng Việt ngắn gọn (2-3 câu), hỏi ngược hoặc đổi giả thiết để người học tự suy nghĩ, tuyệt đối không đưa đáp án trọn gói ngay.`;
-  try {
-    let data = null;
-    if (state.aiProxyUrl) {
-      const res = await fetch(state.aiProxyUrl.replace(/\/$/, '') + '/socratic', {
+/* ==================== KẾT NỐI GEMINI ==================== */
+function hasAiConfig() {
+  return Boolean(state.aiProxyUrl || state.geminiApiKey);
+}
+
+async function callGemini({ route, prompt, schema, audio }) {
+  let res;
+  if (state.aiProxyUrl) {
+    res = await fetch(`${state.aiProxyUrl.replace(/\/$/, '')}/${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, schema, audioBase64: audio?.data, mimeType: audio?.mimeType }),
+    });
+  } else {
+    const parts = [{ text: prompt }];
+    if (audio) parts.push({ inlineData: audio });
+    res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${LumixAI.GEMINI_MODEL}:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`,
+      {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: `${sys}\n\nNgười học trả lời: ${userText}` }),
-      });
-      if (!res.ok) return null;
-      data = await res.json();
-    } else if (state.geminiApiKey) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: `${sys}\n\nNgười học trả lời: ${userText}` }] }],
-          }),
-        }
-      );
-      if (!res.ok) return null;
-      data = await res.json();
-    } else {
-      return null;
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: { ...LumixAI.STABLE_CONFIG, responseSchema: schema },
+        }),
+      }
+    );
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = data?.error?.message || data?.error || '';
+    const error = new Error(`Gemini báo lỗi HTTP ${res.status}. ${String(detail).slice(0, 160)}`.trim());
+    error.retryable = [429, 500, 503].includes(res.status);
+    throw error;
+  }
+  return data.text || (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+}
+
+// Gọi AI và kiểm tra phản hồi; thử lại đúng một lần nếu máy chủ bận hoặc JSON hỏng.
+async function callGeminiValidated({ validate, ...request }) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const result = validate(parseAiJsonSafely(await callGemini(request)));
+      if (result) return result;
+      const error = new Error('AI trả về kết quả không đúng cấu trúc.');
+      error.retryable = true;
+      throw error;
+    } catch (err) {
+      if (attempt > 0 || !err.retryable) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
     }
-    const reply = data?.reply || data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!reply) return null;
-    return { reply, tag: 'probe', hint: '' };
-  } catch (_) {
-    return null;
   }
 }
 
@@ -1039,11 +1149,12 @@ function renderConceptMap() {
   list.innerHTML = '';
   topic.concepts.forEach((c) => {
     const isMastered = state.mastered.has(c.id);
-    const isGap = state.gaps.some((g) => g.id === c.id);
+    const isWrong = state.conceptStatus[c.id] === 'wrong';
+    const isGap = !isWrong && state.gaps.some((g) => g.id === c.id);
     const li = document.createElement('li');
-    li.className = `concept-item ${isMastered ? 'mastered' : isGap ? 'gap' : ''}`;
+    li.className = `concept-item ${isMastered ? 'mastered' : isWrong ? 'wrong' : isGap ? 'gap' : ''}`;
     li.innerHTML = `
-      <span class="concept-status-icon">${isMastered ? '✓' : isGap ? '!' : '·'}</span>
+      <span class="concept-status-icon">${isMastered ? '✓' : isWrong ? '✗' : isGap ? '!' : '·'}</span>
       <span>${escapeHtml(c.label)}</span>
     `;
     list.appendChild(li);
@@ -1064,7 +1175,11 @@ function renderConceptMap() {
     accFill.className = `progress-fill accuracy-fill ${
       state.accuracyPct >= 85 ? 'high' : state.accuracyPct >= 70 ? 'near' : ''
     }`;
-    if (state.sessionStopped) {
+    if (!hasAiConfig()) {
+      accSub.textContent = 'Chưa kết nối AI: chỉ dò từ khóa, chưa kiểm tra đúng sai.';
+    } else if (Object.values(state.conceptStatus).includes('wrong')) {
+      accSub.textContent = 'Có ý nói chưa đúng (✗) — sửa lại để nâng %.';
+    } else if (state.sessionStopped) {
       accSub.textContent = 'Đã dừng hỏi ngược và hiển thị đáp án chuẩn.';
     } else if (state.accuracyPct >= 95) {
       accSub.textContent = 'Rất chuẩn xác! Bạn có thể dừng hoặc sang Gương nói lại.';
@@ -1607,10 +1722,7 @@ function renderHistory() {
       const id = Number(el.dataset.evalId);
       const ev = state.aiEvaluations.find((x) => x.id === id);
       if (ev) {
-        const sameTopicPrev = state.aiEvaluations
-          .filter((x) => x.topicId === ev.topicId && x.id < ev.id)
-          .sort((a, b) => b.id - a.id)[0] || null;
-        renderAiEvaluation(ev, sameTopicPrev);
+        renderAiEvaluation(ev, findPreviousEvaluation(ev));
         $('#ai-evaluation-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     });
@@ -1675,66 +1787,22 @@ function showAiError(title, message) {
   sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function buildGeminiGradingPrompt(topic) {
-  const refAnswer =
-    topic.modelAnswer ||
-    topic.concepts.map((c) => `- ${c.label}`).join('\n');
-  const keyPoints = topic.concepts.map((c, i) => `${i + 1}. ${c.label}`).join('\n');
+// Dấu vân tay của bản ghi âm: nộp lại đúng bản ghi cũ thì giữ nguyên điểm cũ
+async function hashBlob(blob) {
+  if (!window.crypto?.subtle) return '';
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
-  return `Bạn là chuyên gia đánh giá hiểu bài bằng lời nói của LuMix Mirror (sử dụng Google Gemini 2.5 Flash).
-
-NHIỆM VỤ:
-Hãy nghe kỹ toàn bộ bản ghi âm tiếng Việt đính kèm, sau đó thực hiện đúng các bước sau:
-1. Chép lại đầy đủ, trung thực toàn bộ lời nói người dùng đã nói thành tiếng Việt (chia thành các đoạn ngắn dễ đọc).
-2. Nếu bản ghi im lặng, quá ồn hoặc hoàn toàn không có lời nói rõ ràng, đặt "noSpeech": true và để trống các mảng điểm.
-3. Phân tích ngữ nghĩa thực sự những gì người dùng ĐÃ TRÌNH BÀY. KHÔNG tự suy đoán kiến thức người dùng chưa nói.
-4. Đối chiếu với đáp án chuẩn dưới đây. CHẤP NHẬN cách diễn đạt khác (paraphrasing), từ ngữ riêng, đổi thứ tự trình bày, ví dụ khác nếu đúng bản chất. TUYỆT ĐỐI KHÔNG chấm điểm theo trùng khớp từ khóa đơn thuần, và KHÔNG trừ điểm vì giọng vùng miền hay chất giọng.
-5. Chấm điểm trên thang 10 theo đúng rubric:
-   - accuracy: Độ chính xác kiến thức (tối đa 4 điểm)
-   - completeness: Mức độ đầy đủ các ý chính (tối đa 3 điểm)
-   - explanation: Khả năng giải thích và làm rõ vấn đề (tối đa 2 điểm)
-   - structure: Khả năng liên kết, tổ chức nội dung (tối đa 1 điểm)
-   overallScore = tổng 4 mục trên (làm tròn 1 chữ số thập phân).
-
-ĐỀ BÀI: ${topic.title}
-ĐÁP ÁN CHUẨN:
-${refAnswer}
-
-CÁC Ý KIẾN THỨC CHÍNH CẦN ĐỐI CHIẾU:
-${keyPoints}
-
-BẮT BUỘC TRẢ VỀ DUY NHẤT 1 OBJECT JSON HỢP LỆ THEO ĐÚNG CẤU TRÚC:
-{
-  "noSpeech": false,
-  "transcript": "Toàn bộ lời nói nhận diện được",
-  "paragraphs": ["Đoạn 1...", "Đoạn 2..."],
-  "overallScore": 0.0,
-  "understandingPercent": 0,
-  "rubric": {
-    "accuracy": 0.0,
-    "completeness": 0.0,
-    "explanation": 0.0,
-    "structure": 0.0
-  },
-  "summary": "Nhận xét tổng quan ngắn gọn, khích lệ",
-  "comparisonTable": [
-    {
-      "standardPoint": "Ý kiến thức trong đáp án chuẩn",
-      "userContent": "Nội dung người dùng đã trình bày (hoặc 'Chưa đề cập')",
-      "status": "full | paraphrase | partial | wrong | missing",
-      "statusLabel": "Đúng và đầy đủ | Diễn đạt khác nhưng đúng bản chất | Đúng nhưng chưa đầy đủ | Sai kiến thức | Chưa đề cập",
-      "note": "Giải thích ngắn"
-    }
-  ],
-  "strengths": ["Điểm hiểu tốt 1"],
-  "missingPoints": ["Ý còn thiếu 1"],
-  "misconceptions": ["Ý hiểu sai (nếu không có thì để mảng rỗng)"],
-  "suggestions": ["Gợi ý cụ thể để đạt điểm cao hơn"],
-  "sampleAnswer": "Một câu trả lời mẫu ngắn gọn, dễ nhớ để người học tham khảo"
-}`;
+// Chỉ so tiến bộ giữa các lần cùng đề bài và cùng phiên bản rubric
+function findPreviousEvaluation(ev) {
+  return state.aiEvaluations
+    .filter((x) => x.rubricKey === ev.rubricKey && x.topicId === ev.topicId && x.id < ev.id)
+    .sort((a, b) => b.id - a.id)[0] || null;
 }
 
 async function submitRecordingToGemini() {
+  if (state.gradingBusy) return;
   if (!state.lastAudioBlob || state.lastAudioBlob.size === 0) {
     showAiError(
       'Chưa có bản ghi âm để nộp',
@@ -1760,76 +1828,34 @@ async function submitRecordingToGemini() {
   }
 
   showAiLoading();
+  state.gradingBusy = true;
 
   try {
     const topic = getCurrentTopic();
-    const audioBase64 = await blobToBase64(state.lastAudioBlob);
-    const mimeType = (state.lastAudioBlob.type || 'audio/webm').split(';')[0];
-    const promptText = buildGeminiGradingPrompt(topic);
-
-    let rawJsonText = '';
-
-    if (state.aiProxyUrl) {
-      const res = await fetch(state.aiProxyUrl.replace(/\/$/, '') + '/grade', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: promptText,
-          audioBase64,
-          mimeType,
-        }),
-      });
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => '');
-        throw new Error(`Proxy trả về lỗi HTTP ${res.status}. ${errBody.slice(0, 140)}`);
-      }
-      const data = await res.json();
-      rawJsonText =
-        data?.text ||
-        data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-        (typeof data === 'object' && data.overallScore !== undefined ? JSON.stringify(data) : '');
-    } else {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { text: promptText },
-                  {
-                    inlineData: {
-                      mimeType,
-                      data: audioBase64,
-                    },
-                  },
-                ],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.2,
-              responseMimeType: 'application/json',
-            },
-          }),
-        }
-      );
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error?.message || `Lỗi kết nối Gemini API (HTTP ${res.status}).`);
-      }
-      const data = await res.json();
-      rawJsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const audioBlob = state.lastAudioBlob;
+    const rubricKey = LumixAI.rubricKey(topic);
+    const audioHash = await hashBlob(audioBlob);
+    const sameAudio = audioHash &&
+      state.aiEvaluations.find((x) => x.audioHash === audioHash && x.rubricKey === rubricKey);
+    if (sameAudio) {
+      state.activeEvaluationId = sameAudio.id;
+      renderAiEvaluation(sameAudio, findPreviousEvaluation(sameAudio));
+      $('#eval-timestamp-pill').textContent = `Lúc ${sameAudio.timestamp} · cùng bản ghi, giữ nguyên điểm`;
+      return;
     }
 
-    const parsed = parseAiJsonSafely(rawJsonText);
-    if (!parsed) {
-      throw new Error('Phản hồi từ AI không đúng định dạng JSON mong đợi. Vui lòng thử nộp lại.');
-    }
+    const result = await callGeminiValidated({
+      route: 'grade',
+      prompt: LumixAI.buildGradingPrompt(topic),
+      schema: LumixAI.gradingSchema(topic),
+      audio: {
+        mimeType: (audioBlob.type || 'audio/webm').split(';')[0],
+        data: await blobToBase64(audioBlob),
+      },
+      validate: (raw) => LumixAI.evaluateGrading(raw, topic),
+    });
 
-    if (parsed.noSpeech || !String(parsed.transcript || '').trim()) {
+    if (result.noSpeech) {
       showAiError(
         'Không nhận diện được lời nói rõ ràng',
         'AI không nghe thấy lời nói rõ trong bản ghi âm. Bạn hãy kiểm tra micro, nói to rõ hơn và ghi lại nhé.'
@@ -1837,44 +1863,17 @@ async function submitRecordingToGemini() {
       return;
     }
 
-    // Clamp rubric scores cleanly
-    const acc = clamp(Number(parsed.rubric?.accuracy || 0), 0, 4);
-    const comp = clamp(Number(parsed.rubric?.completeness || 0), 0, 3);
-    const exp = clamp(Number(parsed.rubric?.explanation || 0), 0, 2);
-    const str = clamp(Number(parsed.rubric?.structure || 0), 0, 1);
-    const overallScore = Number((acc + comp + exp + str).toFixed(1));
-    const understandingPct = clamp(
-      Math.round(Number(parsed.understandingPercent || overallScore * 10)),
-      0,
-      100
-    );
-
-    const sameTopicHistory = state.aiEvaluations
-      .filter((x) => x.topicId === topic.id)
-      .sort((a, b) => b.id - a.id);
-    const previousEval = sameTopicHistory[0] || null;
-
     const evaluation = {
+      ...result,
       id: Date.now(),
-      attemptNumber: sameTopicHistory.length + 1,
+      attemptNumber: state.aiEvaluations.filter((x) => x.topicId === topic.id).length + 1,
       topicId: topic.id,
       topicTitle: topic.title,
       timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      transcript: String(parsed.transcript).trim(),
-      paragraphs: Array.isArray(parsed.paragraphs) && parsed.paragraphs.length
-        ? parsed.paragraphs
-        : [String(parsed.transcript).trim()],
-      overallScore,
-      understandingPercent: understandingPct,
-      rubric: { accuracy: acc, completeness: comp, explanation: exp, structure: str },
-      summary: parsed.summary || 'Đã hoàn thành đánh giá mức độ hiểu bài.',
-      comparisonTable: Array.isArray(parsed.comparisonTable) ? parsed.comparisonTable : [],
-      strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
-      missingPoints: Array.isArray(parsed.missingPoints) ? parsed.missingPoints : [],
-      misconceptions: Array.isArray(parsed.misconceptions) ? parsed.misconceptions : [],
-      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
-      sampleAnswer: parsed.sampleAnswer || topic.modelAnswer || '',
+      rubricKey,
+      audioHash,
     };
+    const previousEval = findPreviousEvaluation(evaluation);
 
     // Save WITHOUT overwriting previous results
     state.aiEvaluations.unshift(evaluation);
@@ -1887,6 +1886,8 @@ async function submitRecordingToGemini() {
       'Kết nối AI phân tích thất bại',
       err?.message || 'Đã xảy ra lỗi khi gửi bản ghi âm tới Google Gemini 2.5 Flash. Vui lòng thử lại.'
     );
+  } finally {
+    state.gradingBusy = false;
   }
 }
 
@@ -1903,11 +1904,6 @@ function parseAiJsonSafely(text) {
       return null;
     }
   }
-}
-
-function clamp(val, min, max) {
-  if (Number.isNaN(val)) return min;
-  return Math.min(max, Math.max(min, val));
 }
 
 function normalizeStatusClass(status) {
@@ -1941,6 +1937,8 @@ function renderAiEvaluation(ev, prevEv) {
   $('#rubric-explanation-bar').style.width = `${(ev.rubric.explanation / 2) * 100}%`;
   $('#rubric-structure-val').textContent = `${ev.rubric.structure.toFixed(1)} / 1`;
   $('#rubric-structure-bar').style.width = `${(ev.rubric.structure / 1) * 100}%`;
+
+  fillList('#eval-score-notes', ev.scoreNotes, 'Lần chấm này dùng cách tính điểm cũ.');
 
   // B. Transcript paragraphs
   $('#eval-transcript-paragraphs').innerHTML = ev.paragraphs
