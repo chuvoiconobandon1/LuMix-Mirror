@@ -285,6 +285,8 @@ const state = {
   mastered: new Set(),
   gaps: [],
   conceptStatus: {}, // id ý -> 'correct' | 'partial' | 'wrong' (AI đã kiểm tra)
+  conceptEvidence: {}, // id ý -> câu của học viên làm căn cứ
+  chatGradedAt: null, // lúc AI chấm câu trả lời gần nhất
   chatSession: 0,
   chatBusy: false,
   accuracyPct: 0,
@@ -312,6 +314,7 @@ const state = {
   aiEvaluations: [],
   activeEvaluationId: null,
   lastAudioBlob: null,
+  audioFileUrl: null,
   audioRecorder: null,
   audioChunks: [],
   mirrorCanvas: null,
@@ -573,6 +576,8 @@ function bindEvents() {
       }
     });
   }
+  $('#download-chat-report-btn').addEventListener('click', downloadChatReport);
+  $('#download-grade-report-btn').addEventListener('click', downloadGradingReport);
   const reviewResultsBtn = $('#review-results-btn');
   if (reviewResultsBtn) {
     reviewResultsBtn.addEventListener('click', () => {
@@ -681,6 +686,8 @@ function loadTopic(topicId, resetChat = false) {
     state.mastered = new Set();
     state.gaps = [];
     state.conceptStatus = {};
+    state.conceptEvidence = {};
+    state.chatGradedAt = null;
     state.chatSession += 1;
     state.chatBusy = false;
     state.accuracyPct = 0;
@@ -934,6 +941,8 @@ async function handleChatSubmit(e) {
 
 function applySocraticResult(topic, result) {
   state.conceptStatus = result.conceptStatus;
+  Object.assign(state.conceptEvidence, result.evidence);
+  state.chatGradedAt = Date.now();
   state.mastered = new Set(topic.concepts.filter((c) => result.conceptStatus[c.id] === 'correct').map((c) => c.id));
   state.accuracyPct = result.percent;
 
@@ -975,6 +984,46 @@ function applySocraticResult(topic, result) {
   updateMirrorFocusFromGaps();
   renderConceptMap();
   renderGaps();
+}
+
+/* ==================== TẢI BẢNG ĐIỂM PDF ==================== */
+async function runReportDownload(btn, createReport) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Đang tạo PDF…';
+  try {
+    await createReport();
+  } catch (err) {
+    console.error(err);
+    alert('Chưa tạo được bảng điểm PDF. Bạn kiểm tra kết nối mạng rồi bấm Tải về lại nhé.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
+function downloadChatReport(e) {
+  if (!state.chatGradedAt) return;
+  const topic = getCurrentTopic();
+  const report = {
+    topicTitle: topic.title,
+    percent: state.accuracyPct,
+    date: new Date(state.chatGradedAt),
+    ideas: topic.concepts.map((c) => ({
+      label: c.label,
+      status: state.conceptStatus[c.id],
+      evidence: state.conceptEvidence[c.id],
+    })),
+    messages: state.messages.filter((m) => !['pending', 'error', 'done'].includes(m.tag)),
+    // Chỉ in đáp án khi học viên đã chọn dừng để xem đáp án
+    modelAnswer: state.sessionStopped ? topic.modelAnswer : '',
+  };
+  runReportDownload(e.currentTarget, () => LumixReport.downloadChat(report));
+}
+
+function downloadGradingReport(e) {
+  const ev = state.aiEvaluations.find((x) => x.id === state.activeEvaluationId);
+  if (ev) runReportDownload(e.currentTarget, () => LumixReport.downloadGrading(ev));
 }
 
 function updateMirrorFocusFromGaps() {
@@ -1160,6 +1209,8 @@ function renderConceptMap() {
     list.appendChild(li);
   });
 
+  $('#download-chat-report-btn').hidden = !state.chatGradedAt;
+
   const total = topic.concepts.length;
   const count = state.mastered.size;
   $('#mastery-summary').textContent = `${count} / ${total} ý lõi`;
@@ -1253,13 +1304,18 @@ function toggleChatVoiceInput() {
 
 /* ==================== MIRROR CAMERA / AUDIO ==================== */
 function setMirrorMode(mode) {
+  if (state.isRecording || mode === state.mirrorMode) return;
   state.mirrorMode = mode;
   $('#mode-camera-btn').classList.toggle('active', mode === 'camera');
   $('#mode-audio-btn').classList.toggle('active', mode === 'audio');
 
+  // Mở lại thiết bị theo chế độ mới: "Chỉ ghi âm" phải tắt hẳn camera, "Camera gương" phải bật camera
   if (state.mediaStream) {
-    $('#mirror-video').hidden = mode !== 'camera';
-    $('#audio-stage').hidden = mode !== 'audio';
+    state.mediaStream.getTracks().forEach((track) => track.stop());
+    state.mediaStream = null;
+    $('#mirror-video').srcObject = null;
+    $('#record-toggle-btn').disabled = true;
+    enableMediaDevices();
   }
 }
 
@@ -1269,7 +1325,14 @@ async function enableMediaDevices() {
       audio: true,
       video: state.mirrorMode === 'camera' ? { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } : false,
     };
+    const requestedMode = state.mirrorMode;
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (requestedMode !== state.mirrorMode || state.mediaStream) {
+      // Đã đổi chế độ trong lúc chờ cấp quyền: bỏ luồng này
+      stream.getTracks().forEach((track) => track.stop());
+      if (!state.mediaStream) enableMediaDevices();
+      return;
+    }
     state.mediaStream = stream;
 
     $('#mirror-placeholder').hidden = true;
@@ -1289,6 +1352,9 @@ async function enableMediaDevices() {
 
     $('#record-toggle-btn').disabled = false;
   } catch (err) {
+    $('#mirror-video').hidden = true;
+    $('#audio-stage').hidden = true;
+    if ($('#playback-video').hidden) $('#mirror-placeholder').hidden = false;
     alert('Không thể truy cập Camera/Micro (' + err.message + '). Bạn có thể bấm “Chạy mô phỏng mẫu (Không cần cam)” để trải nghiệm đầy đủ.');
   }
 }
@@ -1364,12 +1430,27 @@ function buildMirroredVideoStream(sourceStream) {
   return canvasStream;
 }
 
+function pickMimeType(candidates) {
+  return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+}
+
+function extensionFor(mimeType) {
+  return mimeType.includes('mp4') ? 'mp4' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+}
+
+function clearAudioDownload() {
+  if (state.audioFileUrl) URL.revokeObjectURL(state.audioFileUrl);
+  state.audioFileUrl = null;
+  $('#download-audio-btn').hidden = true;
+}
+
 function startRecording() {
   if (!state.mediaStream) return;
   state.isRecording = true;
   state.recordedChunks = [];
   state.audioChunks = [];
   state.lastAudioBlob = null;
+  clearAudioDownload();
   state.pauses = [];
   state.liveTranscript = '';
   state.liveFillerCount = 0;
@@ -1394,10 +1475,10 @@ function startRecording() {
     state.mirrorStream = streamToRecord;
   }
 
-  const mime = state.mirrorMode === 'camera' && MediaRecorder.isTypeSupported('video/webm')
-    ? 'video/webm'
-    : 'audio/webm';
-  const recorder = new MediaRecorder(streamToRecord, { mimeType: mime });
+  const mime = pickMimeType(state.mirrorMode === 'camera'
+    ? ['video/webm', 'video/mp4']
+    : ['audio/webm', 'audio/mp4']);
+  const recorder = new MediaRecorder(streamToRecord, mime ? { mimeType: mime } : undefined);
   recorder.ondataavailable = (e) => {
     if (e.data && e.data.size > 0) state.recordedChunks.push(e.data);
   };
@@ -1409,11 +1490,9 @@ function startRecording() {
   const audioTracks = state.mediaStream.getAudioTracks();
   if (audioTracks.length > 0) {
     const audioOnlyStream = new MediaStream(audioTracks);
-    const audioMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : '';
+    const audioMime = pickMimeType(['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']);
+    const audioTopicTitle = getCurrentTopic().title;
+    const audioAttempt = state.attempts.length + 1;
     const aRec = audioMime
       ? new MediaRecorder(audioOnlyStream, { mimeType: audioMime })
       : new MediaRecorder(audioOnlyStream);
@@ -1421,10 +1500,19 @@ function startRecording() {
       if (e.data && e.data.size > 0) state.audioChunks.push(e.data);
     };
     aRec.onstop = () => {
-      const type = audioMime || 'audio/webm';
+      const type = aRec.mimeType || audioMime || 'audio/webm';
       state.lastAudioBlob = new Blob(state.audioChunks, { type });
+      if (!state.lastAudioBlob.size) return;
       const submitBtn = $('#submit-ai-grade-btn');
-      if (submitBtn && state.lastAudioBlob.size > 0) submitBtn.hidden = false;
+      if (submitBtn) submitBtn.hidden = false;
+
+      clearAudioDownload();
+      state.audioFileUrl = URL.createObjectURL(state.lastAudioBlob);
+      const audioBtn = $('#download-audio-btn');
+      const ext = extensionFor(type) === 'mp4' ? 'm4a' : extensionFor(type);
+      audioBtn.href = state.audioFileUrl;
+      audioBtn.download = LumixReport.fileName('ghi-am', audioTopicTitle, audioAttempt, new Date(), ext);
+      audioBtn.hidden = false;
     };
     aRec.start();
     state.audioRecorder = aRec;
@@ -1497,7 +1585,7 @@ function stopRecording() {
 
 function finalizeRecording() {
   const durationSec = Math.max(2, Math.round((Date.now() - state.recStartMs) / 1000));
-  const mime = state.mirrorMode === 'camera' ? 'video/webm' : 'audio/webm';
+  const mime = state.mediaRecorder?.mimeType || (state.mirrorMode === 'camera' ? 'video/webm' : 'audio/webm');
   const blob = new Blob(state.recordedChunks, { type: mime });
   if (state.recordedBlobUrl) URL.revokeObjectURL(state.recordedBlobUrl);
   state.recordedBlobUrl = URL.createObjectURL(blob);
@@ -1514,8 +1602,9 @@ function finalizeRecording() {
   const dlBtn = $('#download-mirror-video-btn');
   if (dlBtn) {
     dlBtn.href = state.recordedBlobUrl;
-    dlBtn.download = `lumix-mirror-lan-${state.attempts.length + 1}.${state.mirrorMode === 'camera' ? 'webm' : 'webm'}`;
-    dlBtn.hidden = false;
+    dlBtn.download = `lumix-mirror-lan-${state.attempts.length + 1}.${extensionFor(mime)}`;
+    // Chế độ chỉ ghi âm không có video, dùng nút "Tải ghi âm"
+    dlBtn.hidden = !mime.startsWith('video/');
   }
 
   const submitBtn = $('#submit-ai-grade-btn');
@@ -1735,6 +1824,7 @@ function deleteCurrentRecording() {
     state.recordedBlobUrl = null;
   }
   state.lastAudioBlob = null;
+  clearAudioDownload();
   $('#playback-video').hidden = true;
   $('#playback-badge').hidden = true;
   $('#delete-recording-btn').hidden = true;
@@ -1916,6 +2006,7 @@ function normalizeStatusClass(status) {
 }
 
 function renderAiEvaluation(ev, prevEv) {
+  state.activeEvaluationId = ev.id;
   $('#ai-evaluation-section').hidden = false;
   $('#ai-loading-state').hidden = true;
   $('#ai-error-state').hidden = true;

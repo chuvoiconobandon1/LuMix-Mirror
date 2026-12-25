@@ -203,6 +203,7 @@
               <button type="button" class="btn btn-secondary btn-sm btn-full show-answer-side-btn" id="side-stop-answer-btn">
                 Dừng lại &amp; xem đáp án chuẩn
               </button>
+              <button type="button" class="btn btn-teal btn-sm btn-full show-answer-side-btn" id="download-chat-report-btn" hidden>Tải về bảng điểm (PDF)</button>
             </div>
 
             <div class="card gap-card" id="detected-gaps-card">
@@ -330,6 +331,7 @@
                 <a class="btn btn-ghost btn-sm" id="download-mirror-video-btn" download="lumix-mirror-recording.webm" hidden>
                   Tải video gương
                 </a>
+                <a class="btn btn-secondary btn-sm" id="download-audio-btn" download hidden>Tải ghi âm</a>
                 <span class="privacy-note">🔒 Chỉ bạn xem được</span>
                 <button class="btn btn-ghost btn-sm" id="delete-recording-btn" hidden>Xóa bản ghi</button>
               </div>
@@ -540,6 +542,7 @@
 
               <div class="eval-actions-bar">
                 <button type="button" class="btn btn-teal" id="retry-improve-btn">Nói lại để cải thiện</button>
+                <button type="button" class="btn btn-secondary" id="download-grade-report-btn">Tải về bảng điểm (PDF)</button>
                 <button type="button" class="btn btn-secondary" id="review-results-btn">Xem lại kết quả</button>
               </div>
             </div>
@@ -756,6 +759,7 @@
   </div>
 
   <script src="ai-engine.js"></script>
+  <script src="pdf-report.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -169,6 +169,7 @@ Mảng "ideas" phải có đủ ${topic.concepts.length} ý, mỗi ý đúng m�
     if (!rows || !str(raw.reply)) return null;
 
     const conceptStatus = { ...previousStatus };
+    const evidenceById = {};
     const wrongQuotes = [];
     let gained = false;
     topic.concepts.forEach((c, i) => {
@@ -179,6 +180,7 @@ Mảng "ideas" phải có đủ ${topic.concepts.length} ý, mỗi ý đúng m�
       // Ý đã đúng thì không bị hạ xuống chỉ vì lần này nhắc lại ngắn hơn.
       if (status === 'partial' && conceptStatus[c.id] === 'correct') return;
       conceptStatus[c.id] = status;
+      evidenceById[c.id] = str(evidence);
     });
     const otherErrors = (Array.isArray(raw.otherErrors) ? raw.otherErrors : [])
       .map((e) => str(e?.quote))
@@ -194,6 +196,7 @@ Mảng "ideas" phải có đủ ${topic.concepts.length} ý, mỗi ý đúng m�
     return {
       verdict,
       conceptStatus,
+      evidence: evidenceById,
       wrongQuotes,
       errorQuotes: [...new Set([...wrongQuotes.map((w) => w.quote), ...otherErrors])],
       percent: progressPercent(topic, conceptStatus),

@@ -483,6 +483,10 @@ button, input, textarea, select {
   background: var(--surface-subtle);
 }
 
+a.btn {
+  text-decoration: none;
+}
+
 .btn-ghost {
   background: transparent;
   color: var(--text-secondary);
@@ -1053,6 +1057,7 @@ button, input, textarea, select {
 .control-group-left,
 .control-group-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
