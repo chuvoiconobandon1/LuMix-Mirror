@@ -321,7 +321,7 @@
                   <span id="record-btn-label">Bắt đầu nói lại</span>
                 </button>
                 <button class="btn btn-primary" id="submit-ai-grade-btn" hidden>
-                  Nộp bài để AI chấm (Gemini 2.5)
+                  Nộp bài để AI chấm (Gemini 3.5)
                 </button>
                 <button class="btn btn-secondary btn-sm" id="simulate-attempt2-btn" hidden>
                   Mô phỏng lần nói 2 (Đã cải thiện)
@@ -338,7 +338,7 @@
             </div>
 
             <div class="ai-submit-hint" id="ai-submit-hint">
-              <span>Quy trình: Bật gương → Nói lại kiến thức → Dừng ghi → Nhấn <strong>“Nộp bài để AI chấm”</strong> (Gemini 2.5 Flash phân tích ngữ nghĩa &amp; chấm thang 10).</span>
+              <span>Quy trình: Bật gương → Nói lại kiến thức → Dừng ghi → Nhấn <strong>“Nộp bài để AI chấm”</strong> (Gemini 3.5 Flash phân tích ngữ nghĩa &amp; chấm thang 10).</span>
               <button type="button" class="text-link" id="open-ai-config-inline">Cấu hình Gemini API</button>
             </div>
 
@@ -451,13 +451,13 @@
           </aside>
         </div>
 
-        <!-- ==================== GEMINI 2.5 FLASH EVALUATION RESULTS ==================== -->
+        <!-- ==================== GEMINI 3.5 FLASH EVALUATION RESULTS ==================== -->
         <section class="ai-eval-section" id="ai-evaluation-section" hidden>
           <!-- Loading state -->
           <div class="card ai-loading-card" id="ai-loading-state" hidden>
             <div class="ai-spinner" aria-hidden="true"></div>
             <div>
-              <h3>Gemini 2.5 Flash đang nghe và phân tích bài nói của bạn...</h3>
+              <h3>Gemini 3.5 Flash đang nghe và phân tích bài nói của bạn...</h3>
               <p class="muted-text">Đang nhận diện tiếng Việt, đối chiếu ngữ nghĩa với đáp án chuẩn và chấm theo rubric thang 10. Vui lòng đợi trong giây lát.</p>
             </div>
           </div>
@@ -481,7 +481,7 @@
             <div class="card eval-score-card">
               <div class="card-header">
                 <div>
-                  <div class="eyebrow">A. Điểm tổng thể · Gemini 2.5 Flash</div>
+                  <div class="eyebrow">A. Điểm tổng thể · <span id="eval-model-label">Gemini 3.5 Flash</span></div>
                   <h3 class="card-title">Kết quả đánh giá — Lần <span id="eval-attempt-num">1</span></h3>
                 </div>
                 <span class="pill-teal" id="eval-timestamp-pill">—</span>
@@ -736,7 +736,7 @@
       </div>
       <div class="modal-body">
         <div class="info-box">
-          <strong>Tích hợp Google Gemini 2.5 Flash (Bảo mật cho GitHub Pages)</strong>
+          <strong>Tích hợp Google Gemini 3.5 Flash (Bảo mật cho GitHub Pages)</strong>
           <p>Không bao giờ nhúng API Key vào mã nguồn công khai. Bạn nên dùng đường dẫn <strong>Cloudflare Worker Proxy</strong> (khuyến nghị) hoặc nhập khóa API cá nhân — khóa chỉ lưu tạm trong phiên (<code>sessionStorage</code>) và tự xóa khi đóng tab.</p>
         </div>
         <label class="field-label">
