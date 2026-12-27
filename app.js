@@ -393,11 +393,11 @@ function updateAiConfigStatusUI() {
   const el = $('#ai-config-status');
   if (!el) return;
   if (state.aiProxyUrl) {
-    el.textContent = 'Trạng thái: Đang dùng Backend Proxy bảo mật (Gemini 3.5 Flash)';
+    el.textContent = 'Trạng thái: Đang dùng Backend Proxy bảo mật (Gemini 2.5 Flash)';
   } else if (state.geminiApiKey) {
     el.textContent = 'Trạng thái: Đang dùng API Key tạm trong phiên (tự xóa khi đóng tab)';
   } else {
-    el.textContent = 'Trạng thái: Chưa cấu hình Gemini 3.5 Flash (cần Proxy URL hoặc API Key tạm để chấm điểm AI)';
+    el.textContent = 'Trạng thái: Chưa cấu hình Gemini 2.5 Flash (cần Proxy URL hoặc API Key tạm để chấm điểm AI)';
   }
 }
 
@@ -1486,7 +1486,7 @@ function startRecording() {
   recorder.start();
   state.mediaRecorder = recorder;
 
-  // Parallel lightweight audio-only recorder for Gemini 3.5 Flash speech analysis
+  // Parallel lightweight audio-only recorder for Gemini 2.5 Flash speech analysis
   const audioTracks = state.mediaStream.getAudioTracks();
   if (audioTracks.length > 0) {
     const audioOnlyStream = new MediaStream(audioTracks);
@@ -1610,7 +1610,7 @@ function finalizeRecording() {
   const submitBtn = $('#submit-ai-grade-btn');
   if (submitBtn) submitBtn.hidden = false;
 
-  const text = state.liveTranscript || '(Chưa có phụ đề tạm trực tiếp. Hãy nhấn “Nộp bài để AI chấm (Gemini 3.5)” để AI nhận diện chính xác từ bản ghi âm gốc.)';
+  const text = state.liveTranscript || '(Chưa có phụ đề tạm trực tiếp. Hãy nhấn “Nộp bài để AI chấm (Gemini 2.5)” để AI nhận diện chính xác từ bản ghi âm gốc.)';
   const wordCount = state.liveTranscript ? state.liveTranscript.split(/\s+/).filter(Boolean).length : Math.round(durationSec * 1.8);
   const fillerCount = state.liveFillerCount;
   const avgPauseSec = state.pauses.length
@@ -1841,7 +1841,7 @@ function deleteCurrentRecording() {
   $('#transcript-body').innerHTML = '<p class="muted-text">Đã xóa bản ghi cục bộ. Lời nói mới sẽ hiện ở đây.</p>';
 }
 
-/* ==================== GEMINI 3.5 FLASH SPEECH GRADING ==================== */
+/* ==================== GEMINI 2.5 FLASH SPEECH GRADING ==================== */
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
 
 function blobToBase64(blob) {
@@ -1911,7 +1911,7 @@ async function submitRecordingToGemini() {
 
   if (!state.aiProxyUrl && !state.geminiApiKey) {
     showAiError(
-      'Chưa cấu hình Google Gemini 3.5 Flash',
+      'Chưa cấu hình Google Gemini 2.5 Flash',
       'Website chạy trên GitHub Pages không nhúng sẵn API Key để bảo mật. Vui lòng nhập URL Cloudflare Worker Proxy hoặc API Key Gemini tạm thời trong mục Cài đặt (chỉ lưu trong phiên hiện tại).'
     );
     return;
@@ -1975,7 +1975,7 @@ async function submitRecordingToGemini() {
   } catch (err) {
     showAiError(
       'Kết nối AI phân tích thất bại',
-      err?.message || 'Đã xảy ra lỗi khi gửi bản ghi âm tới Google Gemini 3.5 Flash. Vui lòng thử lại.'
+      err?.message || 'Đã xảy ra lỗi khi gửi bản ghi âm tới Google Gemini 2.5 Flash. Vui lòng thử lại.'
     );
   } finally {
     state.gradingBusy = false;

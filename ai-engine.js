@@ -5,13 +5,12 @@
    ===================================================================== */
 (function (root) {
   // Đổi model: sửa hai dòng này và GEMINI_MODEL trong cloudflare-worker/worker.js
-  const GEMINI_MODEL = 'gemini-3.5-flash';
-  const GEMINI_LABEL = 'Gemini 3.5 Flash';
+  const GEMINI_MODEL = 'gemini-2.5-flash';
+  const GEMINI_LABEL = 'Gemini 2.5 Flash';
   // Tăng số này mỗi khi đổi công thức, prompt chấm hoặc model: điểm cũ và mới sẽ không bị so với nhau.
   const RUBRIC_VERSION = 3;
-  // Gemini 3.5 trở lên bỏ qua temperature/top_p/top_k và sẽ báo lỗi ở các đời sau, nên không gửi.
-  // Điểm ổn định nhờ cấu trúc JSON cố định và công thức tính bằng code.
-  const STABLE_CONFIG = { seed: 20, responseMimeType: 'application/json' };
+  // Cấu hình ổn định cho Gemini 2.5 Flash (JSON cố định + công thức điểm tính bằng code).
+  const STABLE_CONFIG = { temperature: 0.2, responseMimeType: 'application/json' };
 
   const RUBRIC_MAX = { accuracy: 4, completeness: 3, explanation: 2, structure: 1 };
   const EXTRA_ERROR_PENALTY = 0.5;
