@@ -1,6 +1,6 @@
-# Cloudflare Worker Proxy cho LuMix Mirror (Google Gemini 2.5 Flash)
+# Cloudflare Worker Proxy cho LuMix Mirror (Google Gemini 3.5 Flash-Lite)
 
-Giúp website trên **GitHub Pages** gọi Google Gemini 2.5 Flash an toàn **mà không lộ API Key** trong mã nguồn công khai.
+Giúp website trên **GitHub Pages** gọi Google Gemini 3.5 Flash-Lite an toàn **mà không lộ API Key** trong mã nguồn công khai.
 
 ## Cách triển khai nhanh (3 bước)
 

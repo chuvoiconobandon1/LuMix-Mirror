@@ -4,13 +4,13 @@
    trích dẫn. Điểm số do code tính bằng công thức cố định bên dưới.
    ===================================================================== */
 (function (root) {
-  // Đổi model: sửa hai dòng này và GEMINI_MODEL trong cloudflare-worker/worker.js
-  const GEMINI_MODEL = 'gemini-2.5-flash';
-  const GEMINI_LABEL = 'Gemini 2.5 Flash';
+  // Đổi model: sửa hai dòng này, server.js và cloudflare-worker/worker.js
+  const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+  const GEMINI_LABEL = 'Gemini 3.5 Flash-Lite';
   // Tăng số này mỗi khi đổi công thức, prompt chấm hoặc model: điểm cũ và mới sẽ không bị so với nhau.
-  const RUBRIC_VERSION = 3;
-  // Cấu hình ổn định cho Gemini 2.5 Flash (JSON cố định + công thức điểm tính bằng code).
-  const STABLE_CONFIG = { temperature: 0.2, responseMimeType: 'application/json' };
+  const RUBRIC_VERSION = 4;
+  // Cấu hình ổn định cho Gemini 3.5 Flash-Lite (JSON cố định + công thức điểm tính bằng code).
+  const STABLE_CONFIG = { responseMimeType: 'application/json' };
 
   const RUBRIC_MAX = { accuracy: 4, completeness: 3, explanation: 2, structure: 1 };
   const EXTRA_ERROR_PENALTY = 0.5;

@@ -321,7 +321,8 @@ const state = {
   mirrorRafId: null,
   mirrorStream: null,
   aiProxyUrl: '',
-  geminiApiKey: '',
+  backendReachable: false,
+  backendKeyConfigured: false,
 };
 
 // DOM helper
@@ -366,10 +367,41 @@ function loadPersistedState() {
     }
     const savedProxy = localStorage.getItem('lumix_ai_proxy_url');
     if (savedProxy) state.aiProxyUrl = savedProxy;
-    // API key is ONLY stored in sessionStorage (never localStorage or source code)
-    const sessionKey = sessionStorage.getItem('lumix_gemini_key_session');
-    if (sessionKey) state.geminiApiKey = sessionKey;
+    // Bảo mật: frontend KHÔNG đọc hay lưu GEMINI_API_KEY trong localStorage / sessionStorage.
+    sessionStorage.removeItem('lumix_gemini_key_session');
   } catch (_) {}
+  updateAiConfigStatusUI();
+  checkBackendHealth();
+}
+
+function getBackendBaseUrl() {
+  if (state.aiProxyUrl) return state.aiProxyUrl.replace(/\/$/, '');
+  if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      return window.location.origin;
+    }
+  }
+  return '';
+}
+
+async function checkBackendHealth() {
+  const baseUrl = getBackendBaseUrl();
+  if (!baseUrl) {
+    state.backendReachable = false;
+    state.backendKeyConfigured = false;
+    updateAiConfigStatusUI();
+    return;
+  }
+  try {
+    const res = await fetch(`${baseUrl}/api/health`, { method: 'GET' });
+    if (!res.ok) throw new Error('Health check failed');
+    const data = await res.json();
+    state.backendReachable = Boolean(data?.ok);
+    state.backendKeyConfigured = Boolean(data?.keyConfigured);
+  } catch (_) {
+    state.backendReachable = false;
+    state.backendKeyConfigured = false;
+  }
   updateAiConfigStatusUI();
 }
 
@@ -392,12 +424,15 @@ function persistState() {
 function updateAiConfigStatusUI() {
   const el = $('#ai-config-status');
   if (!el) return;
-  if (state.aiProxyUrl) {
-    el.textContent = 'Trạng thái: Đang dùng Backend Proxy bảo mật (Gemini 2.5 Flash)';
-  } else if (state.geminiApiKey) {
-    el.textContent = 'Trạng thái: Đang dùng API Key tạm trong phiên (tự xóa khi đóng tab)';
+  const baseUrl = getBackendBaseUrl();
+  if (state.backendReachable && state.backendKeyConfigured) {
+    el.textContent = `Trạng thái: Đã kết nối backend (${baseUrl}) — Gemini 3.5 Flash-Lite sẵn sàng chấm điểm`;
+  } else if (state.backendReachable && !state.backendKeyConfigured) {
+    el.textContent = `Trạng thái: Backend đang chạy (${baseUrl}) nhưng CHƯA có GEMINI_API_KEY. Hãy chạy PowerShell: $env:GEMINI_API_KEY="..." ; node server.js`;
+  } else if (state.aiProxyUrl) {
+    el.textContent = `Trạng thái: Chưa kết nối được tới Proxy (${state.aiProxyUrl}). Kiểm tra URL hoặc trạng thái server.`;
   } else {
-    el.textContent = 'Trạng thái: Chưa cấu hình Gemini 2.5 Flash (cần Proxy URL hoặc API Key tạm để chấm điểm AI)';
+    el.textContent = 'Trạng thái: Chưa kết nối backend Node.js (chạy node server.js kèm GEMINI_API_KEY hoặc nhập URL Proxy).';
   }
 }
 
@@ -501,18 +536,10 @@ function bindEvents() {
   });
 
   $('#apply-custom-topic-btn').addEventListener('click', applyCustomTopic);
-  $('#save-settings-btn').addEventListener('click', () => {
+  $('#save-settings-btn').addEventListener('click', async () => {
     state.aiProxyUrl = ($('#ai-proxy-url')?.value || '').trim();
-    state.geminiApiKey = ($('#gemini-api-key')?.value || '').trim();
-    try {
-      if (state.geminiApiKey) {
-        sessionStorage.setItem('lumix_gemini_key_session', state.geminiApiKey);
-      } else {
-        sessionStorage.removeItem('lumix_gemini_key_session');
-      }
-    } catch (_) {}
     persistState();
-    updateAiConfigStatusUI();
+    await checkBackendHealth();
     closeModal('settings-modal');
   });
   $('#clear-all-data-btn').addEventListener('click', () => {
@@ -522,7 +549,8 @@ function bindEvents() {
     state.aiEvaluations = [];
     state.activeEvaluationId = null;
     state.aiProxyUrl = '';
-    state.geminiApiKey = '';
+    state.backendReachable = false;
+    state.backendKeyConfigured = false;
     state.baselineConfigured = false;
     state.baseline = { ...BASELINE_PRESETS.hesitant };
     deleteCurrentRecording();
@@ -620,8 +648,8 @@ function openModal(id) {
   }
   if (id === 'settings-modal') {
     if ($('#ai-proxy-url')) $('#ai-proxy-url').value = state.aiProxyUrl || '';
-    if ($('#gemini-api-key')) $('#gemini-api-key').value = state.geminiApiKey || '';
     updateAiConfigStatusUI();
+    checkBackendHealth();
   }
   $('#' + id).hidden = false;
 }
@@ -1140,36 +1168,53 @@ function recordGap(concept) {
 
 /* ==================== KẾT NỐI GEMINI ==================== */
 function hasAiConfig() {
-  return Boolean(state.aiProxyUrl || state.geminiApiKey);
+  return Boolean(getBackendBaseUrl() && (state.backendKeyConfigured || state.aiProxyUrl));
+}
+
+function formatVietnameseHttpError(status, detail) {
+  const extra = detail ? ` ${String(detail).slice(0, 180)}` : '';
+  switch (status) {
+    case 400:
+      return `Yêu cầu không hợp lệ hoặc bản ghi âm chưa đúng định dạng (HTTP 400).${extra}`;
+    case 401:
+      return `API Key trên backend chưa hợp lệ hoặc chưa xác thực (HTTP 401).${extra}`;
+    case 403:
+      return `API Key không có quyền truy cập ${LumixAI.GEMINI_MODEL} (HTTP 403).${extra}`;
+    case 404:
+      return `Không tìm thấy model ${LumixAI.GEMINI_MODEL} hoặc đường dẫn backend chưa đúng (HTTP 404).${extra}`;
+    case 429:
+      return `Vượt giới hạn lượt gọi Gemini API (HTTP 429). Vui lòng đợi vài giây rồi thử nộp lại.${extra}`;
+    case 500:
+    case 503:
+      return `Máy chủ backend hoặc Google Gemini đang gặp sự cố (HTTP ${status}).${extra}`;
+    default:
+      return `Lỗi kết nối tới AI (HTTP ${status}).${extra}`;
+  }
 }
 
 async function callGemini({ route, prompt, schema, audio }) {
+  const baseUrl = getBackendBaseUrl();
+  if (!baseUrl) {
+    throw new Error(
+      'Chưa có backend Node.js để gọi Gemini API. Hãy chạy "$env:GEMINI_API_KEY=...; node server.js" trên PowerShell hoặc nhập URL Proxy trong Cài đặt.'
+    );
+  }
   let res;
-  if (state.aiProxyUrl) {
-    res = await fetch(`${state.aiProxyUrl.replace(/\/$/, '')}/${route}`, {
+  try {
+    res = await fetch(`${baseUrl}/api/${route}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt, schema, audioBase64: audio?.data, mimeType: audio?.mimeType }),
     });
-  } else {
-    const parts = [{ text: prompt }];
-    if (audio) parts.push({ inlineData: audio });
-    res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${LumixAI.GEMINI_MODEL}:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          generationConfig: { ...LumixAI.STABLE_CONFIG, responseSchema: schema },
-        }),
-      }
+  } catch (_) {
+    throw new Error(
+      `Không thể kết nối tới backend tại ${baseUrl}. Hãy đảm bảo server.js đang chạy và thử lại.`
     );
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const detail = data?.error?.message || data?.error || '';
-    const error = new Error(`Gemini báo lỗi HTTP ${res.status}. ${String(detail).slice(0, 160)}`.trim());
+    const serverMsg = data?.error?.message || data?.error || '';
+    const error = new Error(serverMsg || formatVietnameseHttpError(res.status, ''));
     error.retryable = [429, 500, 503].includes(res.status);
     throw error;
   }
@@ -1486,7 +1531,7 @@ function startRecording() {
   recorder.start();
   state.mediaRecorder = recorder;
 
-  // Parallel lightweight audio-only recorder for Gemini 2.5 Flash speech analysis
+  // Parallel lightweight audio-only recorder for Gemini 3.5 Flash-Lite speech analysis
   const audioTracks = state.mediaStream.getAudioTracks();
   if (audioTracks.length > 0) {
     const audioOnlyStream = new MediaStream(audioTracks);
@@ -1610,7 +1655,7 @@ function finalizeRecording() {
   const submitBtn = $('#submit-ai-grade-btn');
   if (submitBtn) submitBtn.hidden = false;
 
-  const text = state.liveTranscript || '(Chưa có phụ đề tạm trực tiếp. Hãy nhấn “Nộp bài để AI chấm (Gemini 2.5)” để AI nhận diện chính xác từ bản ghi âm gốc.)';
+  const text = state.liveTranscript || '(Chưa có phụ đề tạm trực tiếp. Hãy nhấn “Nộp bài để AI chấm (Gemini 3.5 Flash-Lite)” để AI nhận diện chính xác từ bản ghi âm gốc.)';
   const wordCount = state.liveTranscript ? state.liveTranscript.split(/\s+/).filter(Boolean).length : Math.round(durationSec * 1.8);
   const fillerCount = state.liveFillerCount;
   const avgPauseSec = state.pauses.length
@@ -1841,7 +1886,7 @@ function deleteCurrentRecording() {
   $('#transcript-body').innerHTML = '<p class="muted-text">Đã xóa bản ghi cục bộ. Lời nói mới sẽ hiện ở đây.</p>';
 }
 
-/* ==================== GEMINI 2.5 FLASH SPEECH GRADING ==================== */
+/* ==================== GEMINI 3.5 FLASH-LITE SPEECH GRADING ==================== */
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
 
 function blobToBase64(blob) {
@@ -1909,10 +1954,10 @@ async function submitRecordingToGemini() {
     return;
   }
 
-  if (!state.aiProxyUrl && !state.geminiApiKey) {
+  if (!hasAiConfig()) {
     showAiError(
-      'Chưa cấu hình Google Gemini 2.5 Flash',
-      'Website chạy trên GitHub Pages không nhúng sẵn API Key để bảo mật. Vui lòng nhập URL Cloudflare Worker Proxy hoặc API Key Gemini tạm thời trong mục Cài đặt (chỉ lưu trong phiên hiện tại).'
+      'Chưa cấu hình backend Node.js / GEMINI_API_KEY',
+      'Để bảo mật API Key, frontend không lưu khóa API. Trên máy tính cá nhân, hãy chạy PowerShell:\n$env:GEMINI_API_KEY="KHÓA_CỦA_BẠN"; node server.js\nHoặc nhập URL Cloudflare Worker Proxy trong mục Cài đặt.'
     );
     return;
   }
@@ -1975,7 +2020,7 @@ async function submitRecordingToGemini() {
   } catch (err) {
     showAiError(
       'Kết nối AI phân tích thất bại',
-      err?.message || 'Đã xảy ra lỗi khi gửi bản ghi âm tới Google Gemini 2.5 Flash. Vui lòng thử lại.'
+      err?.message || 'Đã xảy ra lỗi khi gửi bản ghi âm tới Google Gemini 3.5 Flash-Lite. Vui lòng thử lại.'
     );
   } finally {
     state.gradingBusy = false;
